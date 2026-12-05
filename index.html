@@ -1,0 +1,164 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#090b16">
+    <title>MAGMA APERTURE | Volcanic Puzzle</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <main class="game-wrapper">
+
+        <header class="header">
+            <div class="logo">
+                <span class="logo-icon">🔥</span>
+                <div>
+                    <h1>MAGMA APERTURE</h1>
+                    <p>VOLCANIC PUZZLE SIMULATION</p>
+                </div>
+            </div>
+            <div class="status">
+                <span class="status-dot"></span>
+                SYSTEM ONLINE
+            </div>
+        </header>
+
+        <section class="dashboard">
+            <div class="stat">
+                <small>LEVEL</small>
+                <strong id="level">01</strong>
+            </div>
+            <div class="stat">
+                <small>SCORE</small>
+                <strong id="score">0000</strong>
+            </div>
+            <div class="stat">
+                <small>TIME</small>
+                <strong id="time">120</strong>
+            </div>
+            <div class="stat">
+                <small>LIVES</small>
+                <strong id="lives">♥ ♥ ♥</strong>
+            </div>
+            <div class="stat">
+                <small>BRIDGE</small>
+                <strong id="bridge">LOCKED</strong>
+            </div>
+        </section>
+
+        <section class="game-panel">
+
+            <div class="canvas-header">
+                <span>MISSION CONTROL</span>
+                <span id="missionStatus">WAITING FOR PLAYER</span>
+            </div>
+
+            <div class="canvas-container">
+                <canvas id="gameCanvas" width="960" height="540">
+                    Your browser does not support HTML5 Canvas.
+                </canvas>
+
+                <div class="screen-overlay" id="menuOverlay">
+                    <div class="menu-card">
+                        <div class="menu-symbol">🌋</div>
+                        <p class="eyebrow">AN ANCIENT VOLCANIC MYSTERY</p>
+                        <h2>MAGMA<br><span>APERTURE</span></h2>
+                        <p class="menu-description">
+                            Master the ancient iris. Connect energy blocks.
+                            Escape the volcanic chamber.
+                        </p>
+                        <button id="playBtn" class="primary-btn">
+                            ▶ START ADVENTURE
+                        </button>
+                        <p class="menu-hint">A NEW ADVENTURE BEGINS</p>
+                    </div>
+                </div>
+
+                <div class="screen-overlay hidden" id="pauseOverlay">
+                    <div class="menu-card small-card">
+                        <div class="menu-symbol">⏸</div>
+                        <h2>GAME PAUSED</h2>
+                        <p>Take a breath. The volcano is waiting.</p>
+                        <button id="resumeBtn" class="primary-btn">
+                            RESUME GAME
+                        </button>
+                    </div>
+                </div>
+
+                <div class="screen-overlay hidden" id="resultOverlay">
+                    <div class="menu-card small-card">
+                        <div class="menu-symbol" id="resultIcon">🏆</div>
+                        <h2 id="resultTitle">LEVEL COMPLETE</h2>
+                        <p id="resultDescription">Mission accomplished!</p>
+                        <button id="resultBtn" class="primary-btn">
+                            CONTINUE
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mission-bar">
+                <span>MISSION:</span>
+                <p id="missionText">
+                    Collect the RED and BLUE blocks to activate the bridge.
+                </p>
+            </div>
+
+            <div class="progress-area">
+                <div class="progress-heading">
+                    <span>APERTURE FOCUS</span>
+                    <span id="focusLabel">CALIBRATING</span>
+                </div>
+                <div class="focus-track">
+                    <div class="focus-safe"></div>
+                    <div class="focus-indicator" id="focusIndicator"></div>
+                </div>
+            </div>
+
+        </section>
+
+        <section class="bottom-panel">
+
+            <div class="control-card">
+                <h3>⌨ CONTROLS</h3>
+                <div class="control-grid">
+                    <p><kbd>A</kbd> <kbd>D</kbd> Move</p>
+                    <p><kbd>W</kbd> Jump</p>
+                    <p><kbd>E</kbd> Interact</p>
+                    <p><kbd>SPACE</kbd> Capture</p>
+                    <p><kbd>P</kbd> Pause</p>
+                    <p><kbd>R</kbd> Restart</p>
+                </div>
+            </div>
+
+            <div class="objective-card">
+                <h3>✦ OBJECTIVES</h3>
+                <p id="objective1">○ Collect RED energy block</p>
+                <p id="objective2">○ Collect BLUE energy block</p>
+                <p id="objective3">○ Activate the bridge</p>
+                <p id="objective4">○ Capture and reach the exit</p>
+            </div>
+
+        </section>
+
+        <div class="mobile-controls">
+            <button id="leftBtn">◀</button>
+            <button id="jumpBtn">▲</button>
+            <button id="rightBtn">▶</button>
+            <button id="interactBtn">E</button>
+            <button id="captureBtn">◎</button>
+        </div>
+
+        <footer>
+            <span>MAGMA APERTURE © 2026</span>
+            <span>POWERED BY HTML5 CANVAS</span>
+        </footer>
+
+    </main>
+
+    <script src="script.js"></script>
+</body>
+</html>
