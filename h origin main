@@ -1,0 +1,10 @@
+[33m67a4546[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m)[m Complete Magma Aperture game integration
+[33mbe2baa2[m Add game HUD timer and scoring system
+[33m26ede8c[m Create second level with moving volcanic vents
+[33m5c21043[m Add aperture focus and silhouette capture
+[33mc7a8560[m Implement energy bridge activation system
+[33m8978bfb[m Add red and blue polarity blocks
+[33m211139a[m Implement player movement and jump mechanics
+[33mcbe6d91[m Add volcanic theme and responsive styling
+[33m4a107d9[m Build professional HTML game interface
+[33mb7e1036[m Create Magma Aperture project structure
