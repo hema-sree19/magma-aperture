@@ -2,25 +2,50 @@
 "use strict";
 
 // ==========================================
-// MAGMA APERTURE - MAIN GAME ENGINE
+// MAGMA APERTURE - 3 LEVEL GAME ENGINE
 // ==========================================
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
-
 const $ = id => document.getElementById(id);
 
-const W = canvas.width;
-const H = canvas.height;
+const W = 960;
+const H = 540;
 const FLOOR = 450;
-
 const PIT_LEFT = 500;
 const PIT_RIGHT = 690;
+
+const LEVELS = [
+    {
+        name: "LAVA CAVERN",
+        time: 150,
+        vent: false,
+        speed: 235,
+        mission: "Collect RED and BLUE crystals. Place them on matching pads.",
+        status: "LEVEL 01 - LAVA CAVERN"
+    },
+    {
+        name: "CRYSTAL CHAMBER",
+        time: 165,
+        vent: true,
+        speed: 250,
+        mission: "Collect both crystals, activate the bridge and avoid the moving vent.",
+        status: "LEVEL 02 - CRYSTAL CHAMBER"
+    },
+    {
+        name: "VOLCANIC CORE",
+        time: 180,
+        vent: true,
+        speed: 265,
+        mission: "Complete the final energy puzzle and escape the volcanic core.",
+        status: "LEVEL 03 - VOLCANIC CORE"
+    }
+];
 
 let level = 1;
 let score = 0;
 let lives = 3;
-let time = 120;
+let time = 150;
 
 let running = false;
 let paused = false;
@@ -29,13 +54,17 @@ let gameWon = false;
 let bridgeOpen = false;
 let captured = false;
 
-let lastTime = 0;
 let animationTime = 0;
 let focus = 0.5;
 let focusDirection = 1;
+let messageTimer = 0;
+
+let animationFrame = null;
+let lastTime = 0;
 
 const keys = {};
 const particles = [];
+const stars = [];
 
 const player = {
     x: 65,
@@ -44,9 +73,9 @@ const player = {
     h: 42,
     vx: 0,
     vy: 0,
-    speed: 250,
-    jump: -450,
-    onGround: false,
+    speed: 235,
+    jump: -480,
+    onGround: true,
     facing: 1,
     carrying: null,
     invincible: 0
@@ -55,21 +84,21 @@ const player = {
 let blocks = [];
 let pads = [];
 
-let vent = {
+const vent = {
     x: 570,
     direction: 1,
     active: false,
-    timer: 0
+    speed: 105
 };
 
 // ==========================================
-// LEVEL DATA
+// LEVEL SETUP
 // ==========================================
 
 function setupLevel() {
+    const data = LEVELS[level - 1];
 
-    time = level === 1 ? 120 : 110;
-
+    time = data.time;
     bridgeOpen = false;
     captured = false;
     gameOver = false;
@@ -79,8 +108,10 @@ function setupLevel() {
     player.y = FLOOR - player.h;
     player.vx = 0;
     player.vy = 0;
+    player.speed = data.speed;
     player.carrying = null;
-    player.invincible = 1.5;
+    player.onGround = true;
+    player.invincible = 2;
 
     blocks = [
         {
@@ -116,32 +147,40 @@ function setupLevel() {
 
     vent.x = 565;
     vent.direction = 1;
-    vent.timer = 0;
-    vent.active = level === 2;
-
-    particles.length = 0;
+    vent.active = data.vent;
+    vent.speed = level === 3 ? 145 : 105;
 
     focus = 0.5;
     focusDirection = 1;
 
+    particles.length = 0;
+
+    $("missionText").textContent = data.mission;
+    $("missionStatus").textContent = data.status;
+
     updateHUD();
     updateObjectives();
-
-    $("missionText").textContent =
-        level === 1
-        ? "Collect the RED and BLUE blocks to activate the bridge."
-        : "Watch the moving vents and reach the aperture safely.";
-
-    $("missionStatus").textContent =
-        level === 1 ? "TUTORIAL CHAMBER" : "HIGH PRESSURE ZONE";
+    updateFocus();
 }
 
 // ==========================================
-// GAME START
+// GAME START / LEVEL PROGRESSION
 // ==========================================
 
-function startGame() {
+function stopLoop() {
+    if (animationFrame !== null) {
+        cancelAnimationFrame(animationFrame);
+        animationFrame = null;
+    }
+}
 
+function startLoop() {
+    stopLoop();
+    lastTime = performance.now();
+    animationFrame = requestAnimationFrame(gameLoop);
+}
+
+function startGame() {
     level = 1;
     score = 0;
     lives = 3;
@@ -151,152 +190,159 @@ function startGame() {
     gameOver = false;
     gameWon = false;
 
-    $("menuOverlay").classList.add("hidden");
-    $("pauseOverlay").classList.add("hidden");
-    $("resultOverlay").classList.add("hidden");
-
+    hideOverlays();
     setupLevel();
-
-    lastTime = performance.now();
-    requestAnimationFrame(gameLoop);
+    startLoop();
 }
 
 function loadNextLevel() {
-
-    if (level === 1 && gameWon) {
-
-        level = 2;
-        running = true;
-        paused = false;
-
-        $("resultOverlay").classList.add("hidden");
-
-        setupLevel();
-
-        lastTime = performance.now();
-        requestAnimationFrame(gameLoop);
-    }
-}
-
-function restartCurrentLevel() {
-
-    if (level === 1) {
+    if (level >= 3) {
         startGame();
         return;
     }
 
-    lives = 3;
-    setupLevel();
+    level++;
 
     running = true;
     paused = false;
 
-    $("resultOverlay").classList.add("hidden");
+    hideOverlays();
+    setupLevel();
+    startLoop();
+}
 
-    lastTime = performance.now();
-    requestAnimationFrame(gameLoop);
+function restartCurrentLevel() {
+    lives = 3;
+    running = true;
+    paused = false;
+
+    hideOverlays();
+    setupLevel();
+    startLoop();
+}
+
+function hideOverlays() {
+    $("menuOverlay").classList.add("hidden");
+    $("pauseOverlay").classList.add("hidden");
+    $("resultOverlay").classList.add("hidden");
 }
 
 // ==========================================
-// KEYBOARD INPUT
-// ==========================================
-
-window.addEventListener("keydown", e => {
-
-    if ([
-        "ArrowLeft",
-        "ArrowRight",
-        "ArrowUp",
-        "Space"
-    ].includes(e.code)) {
-        e.preventDefault();
-    }
-
-    if (keys[e.code]) return;
-
-    keys[e.code] = true;
-
-    if (e.code === "KeyR") {
-        if (gameOver || gameWon || !running) {
-            restartCurrentLevel();
-        }
-    }
-
-    if (e.code === "KeyP" && running) {
-        togglePause();
-    }
-
-    if (!running || paused || gameOver || gameWon) return;
-
-    if (e.code === "KeyE") {
-        interact();
-    }
-
-    if (e.code === "Space") {
-        captureSilhouette();
-    }
-
-});
-
-window.addEventListener("keyup", e => {
-    keys[e.code] = false;
-});
-
-window.addEventListener("blur", () => {
-    if (running && !paused) {
-        togglePause();
-    }
-});
-
-// ==========================================
-// PAUSE SYSTEM
+// PAUSE
 // ==========================================
 
 function togglePause() {
-
     if (!running || gameOver || gameWon) return;
 
     paused = !paused;
 
     $("pauseOverlay").classList.toggle("hidden", !paused);
 
-    if (!paused) {
-        lastTime = performance.now();
-        requestAnimationFrame(gameLoop);
+    if (paused) {
+        stopLoop();
+    } else {
+        startLoop();
     }
 }
+
+// ==========================================
+// INPUT
+// ==========================================
+
+window.addEventListener("keydown", event => {
+    const blocked = [
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "Space"
+    ];
+
+    if (blocked.includes(event.code)) {
+        event.preventDefault();
+    }
+
+    if (keys[event.code]) return;
+    keys[event.code] = true;
+
+    if (event.code === "KeyP") {
+        togglePause();
+        return;
+    }
+
+    if (event.code === "KeyR") {
+        if (!running || gameOver || gameWon) {
+            restartCurrentLevel();
+        }
+        return;
+    }
+
+    if (!running || paused || gameOver || gameWon) return;
+
+    if (event.code === "KeyE") {
+        interact();
+    }
+
+    if (event.code === "Space") {
+        captureSilhouette();
+    }
+});
+
+window.addEventListener("keyup", event => {
+    keys[event.code] = false;
+});
+
+window.addEventListener("blur", () => {
+    Object.keys(keys).forEach(key => {
+        keys[key] = false;
+    });
+
+    if (running && !paused) {
+        togglePause();
+    }
+});
+
+// ==========================================
+// BUTTONS
+// ==========================================
+
+$("playBtn").addEventListener("click", startGame);
+$("resumeBtn").addEventListener("click", togglePause);
+
+$("resultBtn").addEventListener("click", () => {
+    if (gameOver) {
+        restartCurrentLevel();
+    } else if (gameWon && level < 3) {
+        loadNextLevel();
+    } else if (gameWon && level === 3) {
+        startGame();
+    }
+});
 
 // ==========================================
 // MOBILE CONTROLS
 // ==========================================
 
 function mobileControl(buttonId, key) {
-
     const button = $(buttonId);
 
-    button.addEventListener("pointerdown", e => {
-        e.preventDefault();
+    button.addEventListener("pointerdown", event => {
+        event.preventDefault();
         keys[key] = true;
+        button.setPointerCapture?.(event.pointerId);
     });
 
-    button.addEventListener("pointerup", () => {
-        keys[key] = false;
-    });
-
-    button.addEventListener("pointerleave", () => {
-        keys[key] = false;
-    });
-
-    button.addEventListener("pointercancel", () => {
-        keys[key] = false;
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(type => {
+        button.addEventListener(type, () => {
+            keys[key] = false;
+        });
     });
 }
 
 mobileControl("leftBtn", "ArrowLeft");
 mobileControl("rightBtn", "ArrowRight");
 
-$("jumpBtn").addEventListener("pointerdown", e => {
-    e.preventDefault();
+$("jumpBtn").addEventListener("pointerdown", event => {
+    event.preventDefault();
 
     if (running && !paused && player.onGround) {
         player.vy = player.jump;
@@ -304,168 +350,133 @@ $("jumpBtn").addEventListener("pointerdown", e => {
     }
 });
 
-$("interactBtn").addEventListener("pointerdown", e => {
-    e.preventDefault();
-
+$("interactBtn").addEventListener("pointerdown", event => {
+    event.preventDefault();
     if (running && !paused) interact();
 });
 
-$("captureBtn").addEventListener("pointerdown", e => {
-    e.preventDefault();
-
+$("captureBtn").addEventListener("pointerdown", event => {
+    event.preventDefault();
     if (running && !paused) captureSilhouette();
 });
 
 // ==========================================
-// BUTTON EVENTS
-// ==========================================
-
-$("playBtn").addEventListener("click", startGame);
-$("resumeBtn").addEventListener("click", togglePause);
-$("resultBtn").addEventListener("click", () => {
-
-    if (level === 1 && gameWon) {
-        loadNextLevel();
-    } else if (gameOver) {
-        restartCurrentLevel();
-    } else if (level === 2 && gameWon) {
-        startGame();
-    }
-});
-
-// ==========================================
-// BLOCK INTERACTION
+// CRYSTAL COLLECTION AND PLACEMENT
 // ==========================================
 
 function interact() {
+    if (!running || paused) return;
+
+    const center = player.x + player.w / 2;
 
     if (!player.carrying) {
-
         let nearest = null;
-        let minDistance = 65;
+        let distance = 75;
 
         blocks.forEach(block => {
-
             if (block.placed) return;
 
-            const d = Math.abs(
-                player.x + player.w / 2 - block.x
-            );
+            const d = Math.abs(center - block.x);
 
-            if (d < minDistance) {
-                minDistance = d;
+            if (d < distance) {
+                distance = d;
                 nearest = block;
             }
         });
 
-        if (nearest) {
-
-            player.carrying = nearest;
-
-            showMessage(
-                nearest.polarity + " ENERGY BLOCK COLLECTED!"
-            );
-
-            updateObjectives();
-
-        } else {
-
-            showMessage("Move closer to an energy block.");
-        }
-
-    } else {
-
-        let nearestPad = null;
-        let minDistance = 65;
-
-        pads.forEach(pad => {
-
-            if (pad.filled) return;
-
-            const d = Math.abs(
-                player.x + player.w / 2 - pad.x
-            );
-
-            if (d < minDistance) {
-                minDistance = d;
-                nearestPad = pad;
-            }
-        });
-
-        if (!nearestPad) {
-            showMessage("Move closer to a polarity pad.");
+        if (!nearest) {
+            showMessage("Move close to a glowing crystal!");
             return;
         }
 
-        if (player.carrying.polarity !== nearestPad.required) {
-            showMessage("Wrong polarity! Find the matching pad.");
-            return;
-        }
+        player.carrying = nearest;
 
-        nearestPad.filled = true;
-        player.carrying.placed = true;
-
-        player.carrying.x = nearestPad.x;
-        player.carrying.y = FLOOR - 12;
-
-        player.carrying = null;
-
-        score += 100;
-
-        createParticles(
-            nearestPad.x,
-            FLOOR - 30,
-            nearestPad.color,
-            20
-        );
-
-        showMessage("POLARITY MATCH! +100 POINTS");
+        showMessage(nearest.polarity + " CRYSTAL COLLECTED!");
+        createParticles(nearest.x, nearest.y, nearest.color, 18);
 
         updateObjectives();
-        checkBridge();
+        return;
     }
 
+    let nearestPad = null;
+    let distance = 85;
+
+    pads.forEach(pad => {
+        if (pad.filled) return;
+
+        const d = Math.abs(center - pad.x);
+
+        if (d < distance) {
+            distance = d;
+            nearestPad = pad;
+        }
+    });
+
+    if (!nearestPad) {
+        showMessage("Move close to the glowing matching pad!");
+        return;
+    }
+
+    if (player.carrying.polarity !== nearestPad.required) {
+        showMessage("This pad needs " + nearestPad.required + "!");
+        return;
+    }
+
+    nearestPad.filled = true;
+    player.carrying.placed = true;
+    player.carrying.x = nearestPad.x;
+    player.carrying.y = FLOOR - 12;
+
+    createParticles(
+        nearestPad.x,
+        FLOOR - 30,
+        nearestPad.color,
+        25
+    );
+
+    player.carrying = null;
+
+    score += 100;
+
+    showMessage("PERFECT MATCH! +100 POINTS");
+
+    updateObjectives();
+    checkBridge();
+    updateHUD();
+}
+
+function checkBridge() {
+    if (!pads.every(pad => pad.filled)) return;
+    if (bridgeOpen) return;
+
+    bridgeOpen = true;
+    score += 200;
+
+    createParticles(590, FLOOR - 20, "#54eaff", 65);
+
+    showMessage("ENERGY BRIDGE ACTIVATED!");
+
+    $("missionText").textContent =
+        "Bridge open! Move to the glowing aperture and press SPACE.";
+
+    updateObjectives();
     updateHUD();
 }
 
 // ==========================================
-// BRIDGE SYSTEM
-// ==========================================
-
-function checkBridge() {
-
-    if (!pads.every(pad => pad.filled)) return;
-
-    if (!bridgeOpen) {
-
-        bridgeOpen = true;
-        score += 200;
-
-        createParticles(590, FLOOR - 20, "#54eaff", 55);
-
-        showMessage("ENERGY BRIDGE ACTIVATED!");
-
-        $("missionText").textContent =
-            "Bridge activated! Reach the glowing aperture.";
-
-        updateObjectives();
-        updateHUD();
-    }
-}
-
-// ==========================================
-// APERTURE CAPTURE
+// APERTURE
 // ==========================================
 
 function captureSilhouette() {
+    if (!running || paused) return;
 
     if (!bridgeOpen) {
-        showMessage("Activate the bridge first!");
+        showMessage("Collect both crystals and activate the bridge first!");
         return;
     }
 
     if (captured) {
-        showMessage("Silhouette already captured. Reach the exit!");
+        showMessage("Capture complete! Reach the EXIT on the right.");
         return;
     }
 
@@ -473,30 +484,23 @@ function captureSilhouette() {
         player.x + player.w / 2 - 780
     );
 
-    if (distance > 95) {
-        showMessage("Move closer to the aperture!");
+    if (distance > 135) {
+        showMessage("Move closer to the glowing aperture!");
         return;
     }
 
-    if (focus >= 0.42 && focus <= 0.58) {
+    // Beginner-friendly capture: no precise timing required.
+    captured = true;
+    score += 300;
 
-        captured = true;
-        score += 300;
+    createParticles(780, 225, "#6cfff0", 70);
 
-        createParticles(780, 220, "#6cfff0", 55);
+    showMessage("APERTURE CAPTURED! +300 POINTS");
 
-        showMessage("SHARP SILHOUETTE CAPTURED! +300");
+    $("missionText").textContent =
+        "Great! Now cross the bridge and reach the EXIT.";
 
-        $("missionText").textContent =
-            "Capture successful! Reach the exit on the right.";
-
-        updateObjectives();
-
-    } else {
-
-        showMessage("Wait for the focus indicator to enter the green zone!");
-    }
-
+    updateObjectives();
     updateHUD();
 }
 
@@ -505,7 +509,6 @@ function captureSilhouette() {
 // ==========================================
 
 function updatePlayer(dt) {
-
     let direction = 0;
 
     if (keys.ArrowLeft || keys.KeyA) direction--;
@@ -526,10 +529,8 @@ function updatePlayer(dt) {
         Math.min(W - player.w - 5, player.x)
     );
 
-    // Block movement through locked lava pit.
-
+    // Prevent falling into the pit before bridge activation.
     if (!bridgeOpen) {
-
         if (
             player.x + player.w > PIT_LEFT &&
             oldX + player.w <= PIT_LEFT
@@ -543,9 +544,14 @@ function updatePlayer(dt) {
         ) {
             player.x = PIT_RIGHT;
         }
-    }
 
-    // Jump.
+        if (
+            player.x + player.w > PIT_LEFT &&
+            player.x < PIT_RIGHT
+        ) {
+            player.x = oldX;
+        }
+    }
 
     if (
         (keys.ArrowUp || keys.KeyW) &&
@@ -555,35 +561,21 @@ function updatePlayer(dt) {
         player.onGround = false;
     }
 
-    // Gravity.
-
     player.vy += 1100 * dt;
     player.y += player.vy * dt;
 
-    const centerX = player.x + player.w / 2;
+    const center = player.x + player.w / 2;
 
-    const onLeftPlatform =
-        centerX < PIT_LEFT &&
-        player.y + player.h >= FLOOR;
+    const overPlatform =
+        center < PIT_LEFT ||
+        center > PIT_RIGHT ||
+        bridgeOpen;
 
-    const onRightPlatform =
-        centerX > PIT_RIGHT &&
-        player.y + player.h >= FLOOR;
-
-    const onBridge =
-        bridgeOpen &&
-        centerX >= PIT_LEFT &&
-        centerX <= PIT_RIGHT &&
-        player.y + player.h >= FLOOR;
-
-    if (onLeftPlatform || onRightPlatform || onBridge) {
-
+    if (overPlatform && player.y + player.h >= FLOOR) {
         player.y = FLOOR - player.h;
         player.vy = 0;
         player.onGround = true;
-
     } else {
-
         player.onGround = false;
     }
 
@@ -595,50 +587,30 @@ function updatePlayer(dt) {
         player.invincible -= dt;
     }
 
-    // Carry block above player.
-
     if (player.carrying) {
-
-        player.carrying.x = player.x + player.w / 2;
-        player.carrying.y = player.y - 13;
+        player.carrying.x = center;
+        player.carrying.y = player.y - 15;
     }
 }
 
 // ==========================================
-// VOLCANIC VENT
+// VENT HAZARD
 // ==========================================
 
 function updateVent(dt) {
-
     if (!vent.active || !bridgeOpen) return;
 
-    vent.timer += dt;
+    vent.x += vent.direction * vent.speed * dt;
 
-    vent.x += vent.direction * 135 * dt;
-
-    if (vent.x > 670) {
-        vent.direction = -1;
-    }
-
-    if (vent.x < 525) {
-        vent.direction = 1;
-    }
-
-    // Safe zone around the vent.
+    if (vent.x > 665) vent.direction = -1;
+    if (vent.x < 525) vent.direction = 1;
 
     const playerCenter = player.x + player.w / 2;
 
-    const closeToVent =
-        Math.abs(playerCenter - vent.x) < 30;
+    const close = Math.abs(playerCenter - vent.x) < 25;
+    const nearFloor = player.y + player.h > FLOOR - 55;
 
-    const nearFloor =
-        player.y + player.h > FLOOR - 90;
-
-    if (
-        closeToVent &&
-        nearFloor &&
-        player.invincible <= 0
-    ) {
+    if (close && nearFloor && player.invincible <= 0) {
         loseLife();
     }
 }
@@ -648,27 +620,24 @@ function updateVent(dt) {
 // ==========================================
 
 function loseLife() {
-
     if (player.invincible > 0 || gameOver) return;
 
     lives--;
 
-    player.invincible = 1.5;
-    player.x = 450;
+    player.invincible = 2;
+    player.x = 440;
     player.y = FLOOR - player.h;
     player.vy = 0;
+    player.onGround = true;
 
-    showMessage("VENT HIT! BE CAREFUL!");
+    showMessage("WATCH OUT! ONE LIFE LOST!");
+
+    createParticles(player.x, player.y, "#ff7445", 25);
 
     updateHUD();
 
     if (lives <= 0) {
-
         endGame(false);
-
-    } else {
-
-        createParticles(player.x, player.y, "#ff7445", 20);
     }
 }
 
@@ -677,9 +646,10 @@ function loseLife() {
 // ==========================================
 
 function endGame(won) {
-
     running = false;
     paused = false;
+
+    stopLoop();
 
     gameWon = won;
     gameOver = !won;
@@ -687,27 +657,26 @@ function endGame(won) {
     $("resultOverlay").classList.remove("hidden");
 
     if (won) {
-
         score += 500;
 
-        $("resultIcon").textContent = "🏆";
+        $("resultIcon").textContent = level === 3 ? "🏆" : "🔥";
 
         $("resultTitle").textContent =
-            level === 1 ? "LEVEL 1 COMPLETE!" : "MISSION COMPLETE!";
+            level === 3 ? "VOLCANO MASTER!" : "LEVEL " + level + " COMPLETE!";
 
         $("resultDescription").textContent =
-            "Excellent work! Final score: " + score;
+            level === 3
+                ? "You escaped the volcanic core! Final score: " + score
+                : "Amazing work! Your score is " + score;
 
         $("resultBtn").textContent =
-            level === 1 ? "NEXT LEVEL →" : "PLAY AGAIN";
-
+            level < 3 ? "NEXT LEVEL →" : "PLAY AGAIN";
     } else {
-
         $("resultIcon").textContent = "🌋";
         $("resultTitle").textContent = "MISSION FAILED";
 
         $("resultDescription").textContent =
-            "The volcanic chamber defeated you. Score: " + score;
+            "The chamber was too challenging. Try again! Score: " + score;
 
         $("resultBtn").textContent = "RETRY LEVEL";
     }
@@ -716,12 +685,11 @@ function endGame(won) {
 }
 
 // ==========================================
-// FOCUS SYSTEM
+// FOCUS DISPLAY
 // ==========================================
 
-function updateFocus(dt) {
-
-    focus += focusDirection * dt * 0.75;
+function updateFocus(dt = 0) {
+    focus += focusDirection * dt * 0.65;
 
     if (focus >= 1) {
         focus = 1;
@@ -733,8 +701,7 @@ function updateFocus(dt) {
         focusDirection = 1;
     }
 
-    $("focusIndicator").style.left =
-        (focus * 100) + "%";
+    $("focusIndicator").style.left = (focus * 100) + "%";
 
     const inZone = focus >= 0.42 && focus <= 0.58;
 
@@ -746,38 +713,21 @@ function updateFocus(dt) {
 }
 
 // ==========================================
-// TIMER
-// ==========================================
-
-function updateTimer(dt) {
-
-    time -= dt;
-
-    if (time <= 0) {
-
-        time = 0;
-        endGame(false);
-    }
-}
-
-// ==========================================
 // PARTICLES
 // ==========================================
 
 function createParticles(x, y, color, count) {
-
     for (let i = 0; i < count; i++) {
-
         const angle = Math.random() * Math.PI * 2;
-        const speed = 35 + Math.random() * 140;
+        const speed = 40 + Math.random() * 160;
 
         particles.push({
             x,
             y,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed,
-            life: 0.6 + Math.random() * 1,
-            maxLife: 1.6,
+            life: 0.7 + Math.random() * 0.8,
+            maxLife: 1.5,
             size: 2 + Math.random() * 4,
             color
         });
@@ -785,16 +735,12 @@ function createParticles(x, y, color, count) {
 }
 
 function updateParticles(dt) {
-
     for (let i = particles.length - 1; i >= 0; i--) {
-
         const p = particles[i];
 
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-
         p.vy += 35 * dt;
-
         p.life -= dt;
 
         if (p.life <= 0) {
@@ -804,190 +750,160 @@ function updateParticles(dt) {
 }
 
 // ==========================================
-// DRAW BACKGROUND
+// BACKGROUND
 // ==========================================
 
 function drawBackground() {
+    const palettes = [
+        ["#10172c", "#282039", "#4b1d22"],
+        ["#101b36", "#292344", "#552344"],
+        ["#160f2d", "#3a1c39", "#692323"]
+    ];
+
+    const colors = palettes[level - 1];
 
     const gradient = ctx.createLinearGradient(0, 0, 0, H);
-
-    gradient.addColorStop(0, "#10172c");
-    gradient.addColorStop(0.55, "#282039");
-    gradient.addColorStop(1, "#4b1d22");
+    gradient.addColorStop(0, colors[0]);
+    gradient.addColorStop(0.55, colors[1]);
+    gradient.addColorStop(1, colors[2]);
 
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, W, H);
 
-    // Mountains.
+    // Distant mountains
+    for (let i = 0; i < 10; i++) {
+        const x = i * 110 - 30;
 
-    for (let i = 0; i < 9; i++) {
-
-        const x = i * 125 - 30;
-
-        ctx.fillStyle =
-            i % 2 === 0 ? "#29283d" : "#343047";
+        ctx.fillStyle = i % 2 === 0 ? "#29283d" : "#343047";
 
         ctx.beginPath();
-        ctx.moveTo(x, 350);
-        ctx.lineTo(x + 65, 155 + (i % 3) * 24);
-        ctx.lineTo(x + 145, 350);
+        ctx.moveTo(x, 355);
+        ctx.lineTo(x + 65, 150 + (i % 3) * 25);
+        ctx.lineTo(x + 145, 355);
         ctx.closePath();
         ctx.fill();
     }
 
-    // Volcano glow.
-
+    // Volcano glow
     const glow = ctx.createRadialGradient(
-        450, 350, 5,
-        450, 350, 330
+        480, 350, 5,
+        480, 350, 350
     );
 
-    glow.addColorStop(0, "rgba(255,80,25,0.18)");
+    glow.addColorStop(0, "rgba(255,80,25,0.22)");
     glow.addColorStop(1, "rgba(255,50,20,0)");
 
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, W, H);
 
-    // Floating embers.
+    // Floating embers
+    for (let i = 0; i < 48; i++) {
+        const x = (i * 83 + animationTime * (15 + i % 5)) % W;
+        const y = H - ((i * 47 + animationTime * 25) % 430);
 
-    for (let i = 0; i < 35; i++) {
-
-        const x = (i * 83 + animationTime * 18) % W;
-        const y = (
-            H - ((i * 47 + animationTime * 27) % 420)
-        );
-
-        ctx.fillStyle = "#ff9a46";
-        ctx.globalAlpha = 0.3 + Math.sin(animationTime + i) * 0.2;
+        ctx.globalAlpha = 0.35 + Math.sin(animationTime * 2 + i) * 0.2;
+        ctx.fillStyle = i % 3 === 0 ? "#ffd16b" : "#ff843d";
 
         ctx.beginPath();
-        ctx.arc(x, y, 2, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.5 + (i % 3), 0, Math.PI * 2);
         ctx.fill();
     }
 
     ctx.globalAlpha = 1;
+
+    // Level title
+    ctx.textAlign = "left";
+    ctx.font = "bold 13px Orbitron, sans-serif";
+    ctx.fillStyle = "rgba(255,220,180,0.7)";
+    ctx.fillText(LEVELS[level - 1].name, 22, 30);
 }
 
 // ==========================================
-// DRAW WORLD
+// WORLD AND LAVA
 // ==========================================
 
 function drawWorld() {
-
-    // Platforms.
-
     ctx.fillStyle = "#393447";
-
     ctx.fillRect(0, FLOOR, PIT_LEFT, H - FLOOR);
     ctx.fillRect(PIT_RIGHT, FLOOR, W - PIT_RIGHT, H - FLOOR);
 
     ctx.fillStyle = "#ff8134";
-
     ctx.fillRect(0, FLOOR, PIT_LEFT, 5);
     ctx.fillRect(PIT_RIGHT, FLOOR, W - PIT_RIGHT, 5);
 
-    // Lava.
-
-    const lava = ctx.createLinearGradient(
-        0, FLOOR, 0, H
-    );
-
+    const lava = ctx.createLinearGradient(0, FLOOR, 0, H);
     lava.addColorStop(0, "#ff842e");
     lava.addColorStop(0.5, "#ed4220");
     lava.addColorStop(1, "#761b1b");
 
     ctx.fillStyle = lava;
+    ctx.fillRect(PIT_LEFT, FLOOR, PIT_RIGHT - PIT_LEFT, H - FLOOR);
 
-    ctx.fillRect(
-        PIT_LEFT,
-        FLOOR,
-        PIT_RIGHT - PIT_LEFT,
-        H - FLOOR
-    );
+    // Animated lava bubbles
+    for (let i = 0; i < 15; i++) {
+        const x = PIT_LEFT + i * 13;
+        const y = FLOOR + 20 + Math.sin(animationTime * 4 + i) * 7;
 
-    // Animated lava bubbles.
-
-    for (let i = 0; i < 12; i++) {
-
-        const x = PIT_LEFT + i * 16;
-
-        const y =
-            FLOOR + 20 +
-            Math.sin(animationTime * 4 + i) * 7;
-
-        ctx.fillStyle = "#ffd16a";
+        ctx.fillStyle = i % 2 === 0 ? "#ffd16a" : "#ffb34d";
 
         ctx.beginPath();
         ctx.arc(x, y, 3 + Math.sin(animationTime + i), 0, Math.PI * 2);
         ctx.fill();
     }
 
-    // Energy bridge.
-
+    // Bridge
     if (bridgeOpen) {
-
-        ctx.shadowBlur = 22;
+        ctx.save();
+        ctx.shadowBlur = 25;
         ctx.shadowColor = "#45dfff";
 
         ctx.fillStyle = "#245d7c";
-        ctx.fillRect(
-            PIT_LEFT,
-            FLOOR - 13,
-            PIT_RIGHT - PIT_LEFT,
-            13
-        );
+        ctx.fillRect(PIT_LEFT, FLOOR - 13, PIT_RIGHT - PIT_LEFT, 13);
 
         ctx.fillStyle = "#74f3ff";
-        ctx.fillRect(
-            PIT_LEFT,
-            FLOOR - 13,
-            PIT_RIGHT - PIT_LEFT,
-            4
-        );
+        ctx.fillRect(PIT_LEFT, FLOOR - 13, PIT_RIGHT - PIT_LEFT, 4);
 
-        ctx.shadowBlur = 0;
+        ctx.restore();
 
         for (let i = 0; i < 7; i++) {
-
             ctx.fillStyle = "#c3fbff";
-
-            ctx.fillRect(
-                PIT_LEFT + i * 27 + 5,
-                FLOOR - 9,
-                3,
-                7
-            );
+            ctx.fillRect(PIT_LEFT + i * 27 + 5, FLOOR - 9, 3, 7);
         }
-
     } else {
-
-        ctx.fillStyle = "#ffd16b";
-        ctx.font = "bold 14px Orbitron";
         ctx.textAlign = "center";
-
+        ctx.font = "bold 13px Orbitron, sans-serif";
+        ctx.fillStyle = "#ffd16b";
         ctx.fillText("BRIDGE LOCKED", 595, 425);
     }
 
-    // Exit marker.
+    // Exit
+    ctx.save();
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = captured ? "#64ffbf" : "#ff9b48";
 
     ctx.fillStyle = captured ? "#64ffbf" : "#ff9b48";
-    ctx.font = "bold 12px Orbitron";
+    ctx.fillRect(906, 360, 35, 90);
+
+    ctx.fillStyle = "#171a2c";
+    ctx.fillRect(914, 370, 19, 80);
+
+    ctx.restore();
+
     ctx.textAlign = "center";
-
-    ctx.fillText("EXIT", 920, 420);
-
-    ctx.fillRect(916, 428, 8, 22);
+    ctx.font = "bold 13px Orbitron, sans-serif";
+    ctx.fillStyle = captured ? "#64ffbf" : "#ffcf86";
+    ctx.fillText("EXIT", 923, 345);
 }
 
 // ==========================================
-// DRAW PADS
+// PADS
 // ==========================================
 
 function drawPads() {
-
     pads.forEach(pad => {
+        ctx.save();
 
-        ctx.shadowBlur = 15;
+        ctx.shadowBlur = 18;
         ctx.shadowColor = pad.color;
 
         ctx.fillStyle = "#1b2338";
@@ -995,110 +911,76 @@ function drawPads() {
 
         ctx.strokeStyle = pad.filled ? pad.color : "#8491a9";
         ctx.lineWidth = 3;
+        ctx.strokeRect(pad.x - 26, FLOOR - 40, 52, 25);
 
-        ctx.strokeRect(
-            pad.x - 26,
-            FLOOR - 40,
-            52,
-            25
-        );
+        ctx.restore();
 
-        ctx.shadowBlur = 0;
-
-        ctx.fillStyle = pad.color;
-        ctx.font = "bold 11px Arial";
         ctx.textAlign = "center";
+        ctx.font = "bold 11px Arial";
+        ctx.fillStyle = pad.color;
 
         ctx.fillText(
-            pad.filled ? "ACTIVE" : pad.required,
+            pad.filled ? "ACTIVE ✓" : pad.required,
             pad.x,
             FLOOR - 50
         );
 
         if (pad.filled) {
-
             ctx.fillStyle = pad.color;
-            ctx.fillRect(
-                pad.x - 16,
-                FLOOR - 35,
-                32,
-                15
-            );
+            ctx.fillRect(pad.x - 16, FLOOR - 35, 32, 15);
         }
     });
 }
 
 // ==========================================
-// DRAW BLOCKS
+// ENERGY BLOCKS
 // ==========================================
 
 function drawBlocks() {
-
     blocks.forEach(block => {
-
         if (block.placed) return;
 
-        ctx.shadowBlur = 20;
+        const bob = Math.sin(animationTime * 3 + block.x) * 4;
+
+        ctx.save();
+        ctx.translate(block.x, block.y + bob);
+
+        ctx.shadowBlur = 22;
         ctx.shadowColor = block.color;
-
         ctx.fillStyle = block.color;
-
-        ctx.fillRect(
-            block.x - 12,
-            block.y - 12,
-            24,
-            24
-        );
+        ctx.fillRect(-12, -12, 24, 24);
 
         ctx.shadowBlur = 0;
-
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 2;
-
-        ctx.strokeRect(
-            block.x - 12,
-            block.y - 12,
-            24,
-            24
-        );
+        ctx.strokeRect(-12, -12, 24, 24);
 
         ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 10px Arial";
+        ctx.font = "bold 11px Arial";
         ctx.textAlign = "center";
+        ctx.fillText(block.polarity[0], 0, 4);
 
-        ctx.fillText(
-            block.polarity[0],
-            block.x,
-            block.y + 4
-        );
+        ctx.restore();
     });
 
-    // Carried block.
-
     if (player.carrying) {
+        ctx.save();
 
-        ctx.shadowBlur = 18;
+        ctx.shadowBlur = 20;
         ctx.shadowColor = player.carrying.color;
-
         ctx.fillStyle = player.carrying.color;
 
-        ctx.fillRect(
-            player.x + 5,
-            player.y - 28,
-            20,
-            20
-        );
+        ctx.fillRect(player.x + 5, player.y - 27, 20, 20);
 
-        ctx.shadowBlur = 0;
+        ctx.restore();
     }
 }
 
 // ==========================================
-// DRAW PLAYER
+// PLAYER
 // ==========================================
 
 function drawPlayer() {
-
     const x = player.x;
     const y = player.y;
 
@@ -1109,87 +991,60 @@ function drawPlayer() {
         return;
     }
 
-    // Shadow.
-
+    // Shadow
     ctx.fillStyle = "rgba(0,0,0,0.35)";
-
     ctx.beginPath();
-    ctx.ellipse(
-        x + 15,
-        FLOOR,
-        18,
-        5,
-        0,
-        0,
-        Math.PI * 2
-    );
+    ctx.ellipse(x + 15, FLOOR, 18, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Backpack.
-
+    // Backpack
     ctx.fillStyle = "#ff9e42";
     ctx.fillRect(x - 2, y + 16, 8, 17);
 
-    // Body.
-
+    // Body
+    ctx.save();
     ctx.shadowBlur = 12;
     ctx.shadowColor = "#40dfff";
-
     ctx.fillStyle = "#35b8eb";
     ctx.fillRect(x + 4, y + 13, 22, 25);
+    ctx.restore();
 
-    ctx.shadowBlur = 0;
-
-    // Head.
-
+    // Head
     ctx.fillStyle = "#f1c7a2";
-
     ctx.beginPath();
     ctx.arc(x + 15, y + 9, 11, 0, Math.PI * 2);
     ctx.fill();
 
-    // Hair.
-
+    // Hair
     ctx.fillStyle = "#29243a";
-
     ctx.fillRect(x + 6, y - 1, 18, 5);
 
-    // Eye.
-
+    // Eye
     ctx.fillStyle = "#15172b";
+    ctx.fillRect(player.facing > 0 ? x + 20 : x + 7, y + 7, 3, 3);
 
-    ctx.fillRect(
-        player.facing > 0 ? x + 20 : x + 7,
-        y + 7,
-        3,
-        3
-    );
-
-    // Legs animation.
-
+    // Walking legs
     const step = player.vx !== 0
         ? Math.sin(animationTime * 14) * 3
         : 0;
 
     ctx.fillStyle = "#172c49";
-
     ctx.fillRect(x + 5, y + 34, 8, 9 + step);
     ctx.fillRect(x + 18, y + 34, 8, 9 - step);
 }
 
 // ==========================================
-// DRAW APERTURE
+// APERTURE
 // ==========================================
 
 function drawAperture() {
-
     const x = 780;
     const y = 225;
 
     ctx.save();
     ctx.translate(x, y);
 
-    ctx.shadowBlur = 25;
+    ctx.shadowBlur = 28;
     ctx.shadowColor = captured ? "#5dffca" : "#ff963d";
 
     ctx.strokeStyle = captured ? "#5dffca" : "#ff9c45";
@@ -1201,25 +1056,20 @@ function drawAperture() {
 
     ctx.shadowBlur = 0;
 
-    // Rotating iris blades.
-
+    // Rotating iris
     for (let i = 0; i < 6; i++) {
-
-        const angle =
-            i * Math.PI / 3 + animationTime * 0.35;
+        const angle = i * Math.PI / 3 + animationTime * 0.35;
 
         ctx.save();
         ctx.rotate(angle);
 
         ctx.fillStyle = "#5a6682";
-
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(40, -13);
         ctx.lineTo(55, 0);
         ctx.lineTo(40, 13);
         ctx.closePath();
-
         ctx.fill();
 
         ctx.strokeStyle = "#bdcce4";
@@ -1229,10 +1079,7 @@ function drawAperture() {
         ctx.restore();
     }
 
-    // Inner lens.
-
     ctx.fillStyle = captured ? "#5dffca" : "#263b60";
-
     ctx.beginPath();
     ctx.arc(0, 0, 21, 0, Math.PI * 2);
     ctx.fill();
@@ -1240,95 +1087,55 @@ function drawAperture() {
     ctx.restore();
 
     ctx.textAlign = "center";
-    ctx.font = "bold 14px Orbitron";
-
+    ctx.font = "bold 13px Orbitron, sans-serif";
     ctx.fillStyle = captured ? "#5dffca" : "#ffffff";
 
-    ctx.fillText(
-        captured ? "CAPTURED" : "APERTURE",
-        x,
-        137
-    );
-
-    // Focus meter.
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "12px Arial";
-
-    ctx.fillText("OPTICAL FOCUS", x, 310);
+    ctx.fillText(captured ? "CAPTURED" : "APERTURE", x, 137);
 }
 
 // ==========================================
-// DRAW VENT
+// VENT
 // ==========================================
 
 function drawVent() {
-
     if (!vent.active) return;
 
-    ctx.shadowBlur = 18;
-    ctx.shadowColor = "#ff4c25";
+    ctx.save();
 
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = "#ff4c25";
     ctx.fillStyle = "#e94b26";
 
     ctx.beginPath();
-
-    ctx.ellipse(
-        vent.x,
-        FLOOR - 8,
-        25,
-        11,
-        0,
-        0,
-        Math.PI * 2
-    );
-
+    ctx.ellipse(vent.x, FLOOR - 8, 25, 11, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = "#ffad39";
-
     ctx.beginPath();
-
     ctx.moveTo(vent.x - 12, FLOOR - 13);
     ctx.lineTo(vent.x, FLOOR - 75);
     ctx.lineTo(vent.x + 12, FLOOR - 13);
-
     ctx.fill();
 
-    ctx.shadowBlur = 0;
+    ctx.restore();
 
+    ctx.textAlign = "center";
     ctx.fillStyle = "#ffffff";
     ctx.font = "11px Arial";
-    ctx.textAlign = "center";
-
     ctx.fillText("MOVING VENT", vent.x, FLOOR - 85);
 }
 
 // ==========================================
-// DRAW PARTICLES
+// PARTICLES
 // ==========================================
 
 function drawParticles() {
-
     particles.forEach(p => {
-
-        ctx.globalAlpha = Math.max(
-            0,
-            p.life / p.maxLife
-        );
-
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
         ctx.fillStyle = p.color;
 
         ctx.beginPath();
-
-        ctx.arc(
-            p.x,
-            p.y,
-            p.size,
-            0,
-            Math.PI * 2
-        );
-
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();
     });
 
@@ -1336,126 +1143,42 @@ function drawParticles() {
 }
 
 // ==========================================
-// HUD UPDATE
+// ON-SCREEN HINTS
 // ==========================================
 
-function updateHUD() {
+function drawHints() {
+    ctx.textAlign = "center";
+    ctx.font = "12px Rajdhani, sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
 
-    $("level").textContent =
-        String(level).padStart(2, "0");
-
-    $("score").textContent =
-        String(score).padStart(4, "0");
-
-    $("time").textContent = Math.ceil(time);
-
-    $("lives").textContent =
-        "♥ ".repeat(Math.max(0, lives));
-
-    $("bridge").textContent =
-        bridgeOpen ? "OPEN" : "LOCKED";
-
-    $("bridge").classList.toggle(
-        "open",
-        bridgeOpen
-    );
-}
-
-// ==========================================
-// OBJECTIVE UPDATE
-// ==========================================
-
-function updateObjectives() {
-
-    const redPlaced = pads.some(
-        pad => pad.required === "RED" && pad.filled
-    );
-
-    const bluePlaced = pads.some(
-        pad => pad.required === "BLUE" && pad.filled
-    );
-
-    setObjective(
-        "objective1",
-        redPlaced,
-        "RED polarity block placed"
-    );
-
-    setObjective(
-        "objective2",
-        bluePlaced,
-        "BLUE polarity block placed"
-    );
-
-    setObjective(
-        "objective3",
-        bridgeOpen,
-        "Energy bridge activated"
-    );
-
-    setObjective(
-        "objective4",
-        captured,
-        "Silhouette captured"
-    );
-}
-
-function setObjective(id, completed, label) {
-
-    const element = $(id);
-
-    element.textContent =
-        (completed ? "✓ " : "○ ") + label;
-
-    element.classList.toggle("done", completed);
-}
-
-// ==========================================
-// MESSAGE SYSTEM
-// ==========================================
-
-function showMessage(message) {
-
-    $("missionText").textContent = message;
-}
-
-// ==========================================
-// MAIN UPDATE
-// ==========================================
-
-function update(dt) {
-
-    animationTime += dt;
-
-    updatePlayer(dt);
-
-    if (!running) return;
-
-    updateVent(dt);
-    updateFocus(dt);
-    updateParticles(dt);
-    updateTimer(dt);
-
-    // Exit detection.
-
-    if (
-        captured &&
-        player.x > 870 &&
-        !gameWon &&
-        running
-    ) {
-        endGame(true);
+    if (!bridgeOpen) {
+        ctx.fillText(
+            player.carrying
+                ? "CARRYING " + player.carrying.polarity + " - FIND ITS MATCHING PAD"
+                : "WALK TO A CRYSTAL AND PRESS E TO COLLECT",
+            480,
+            510
+        );
+    } else if (!captured) {
+        ctx.fillText(
+            "CROSS THE ENERGY BRIDGE - STAND NEAR THE APERTURE AND PRESS SPACE",
+            480,
+            510
+        );
+    } else {
+        ctx.fillText(
+            "APERTURE READY - REACH THE EXIT ON THE RIGHT!",
+            480,
+            510
+        );
     }
-
-    updateHUD();
 }
 
 // ==========================================
-// MAIN RENDER
+// RENDER
 // ==========================================
 
 function draw() {
-
     ctx.clearRect(0, 0, W, H);
 
     drawBackground();
@@ -1466,28 +1189,109 @@ function draw() {
     drawAperture();
     drawPlayer();
     drawParticles();
+    drawHints();
 }
 
 // ==========================================
-// GAME LOOP
+// HUD
+// ==========================================
+
+function updateHUD() {
+    $("level").textContent = String(level).padStart(2, "0");
+    $("score").textContent = String(score).padStart(4, "0");
+    $("time").textContent = Math.ceil(time);
+    $("lives").textContent = "♥ ".repeat(Math.max(0, lives));
+
+    $("bridge").textContent = bridgeOpen ? "OPEN" : "LOCKED";
+    $("bridge").classList.toggle("open", bridgeOpen);
+}
+
+function updateObjectives() {
+    const redPlaced = pads.some(
+        pad => pad.required === "RED" && pad.filled
+    );
+
+    const bluePlaced = pads.some(
+        pad => pad.required === "BLUE" && pad.filled
+    );
+
+    setObjective("objective1", redPlaced, "RED crystal placed");
+    setObjective("objective2", bluePlaced, "BLUE crystal placed");
+    setObjective("objective3", bridgeOpen, "Energy bridge activated");
+    setObjective("objective4", captured, "Aperture captured - reach exit");
+}
+
+function setObjective(id, completed, label) {
+    const element = $(id);
+
+    element.textContent = (completed ? "✓ " : "○ ") + label;
+    element.classList.toggle("done", completed);
+}
+
+function showMessage(message) {
+    $("missionText").textContent = message;
+    messageTimer = 3;
+}
+
+// ==========================================
+// UPDATE
+// ==========================================
+
+function update(dt) {
+    animationTime += dt;
+
+    updatePlayer(dt);
+
+    if (!running) return;
+
+    updateVent(dt);
+    updateFocus(dt);
+    updateParticles(dt);
+
+    time -= dt;
+
+    if (messageTimer > 0) {
+        messageTimer -= dt;
+
+        if (messageTimer <= 0) {
+            $("missionText").textContent = LEVELS[level - 1].mission;
+        }
+    }
+
+    if (time <= 0) {
+        time = 0;
+        endGame(false);
+        return;
+    }
+
+    if (captured && player.x > 880 && !gameWon) {
+        endGame(true);
+        return;
+    }
+
+    updateHUD();
+}
+
+// ==========================================
+// MAIN LOOP
 // ==========================================
 
 function gameLoop(timestamp) {
+    if (!running || paused) {
+        animationFrame = null;
+        return;
+    }
 
-    if (!running || paused) return;
-
-    const dt = Math.min(
-        (timestamp - lastTime) / 1000,
-        0.035
-    );
-
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.035);
     lastTime = timestamp;
 
     update(dt);
     draw();
 
     if (running && !paused) {
-        requestAnimationFrame(gameLoop);
+        animationFrame = requestAnimationFrame(gameLoop);
+    } else {
+        animationFrame = null;
     }
 }
 
@@ -1499,4 +1303,3 @@ setupLevel();
 draw();
 
 $("missionStatus").textContent = "READY TO START";
-
