@@ -1,1305 +1,965 @@
 
-"use strict";
-
-// ==========================================
-// MAGMA APERTURE - 3 LEVEL GAME ENGINE
-// ==========================================
-
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
+
+const W = 900;
+const H = 500;
+
 const $ = id => document.getElementById(id);
-
-const W = 960;
-const H = 540;
-const FLOOR = 450;
-const PIT_LEFT = 500;
-const PIT_RIGHT = 690;
-
-const LEVELS = [
-    {
-        name: "LAVA CAVERN",
-        time: 150,
-        vent: false,
-        speed: 235,
-        mission: "Collect RED and BLUE crystals. Place them on matching pads.",
-        status: "LEVEL 01 - LAVA CAVERN"
-    },
-    {
-        name: "CRYSTAL CHAMBER",
-        time: 165,
-        vent: true,
-        speed: 250,
-        mission: "Collect both crystals, activate the bridge and avoid the moving vent.",
-        status: "LEVEL 02 - CRYSTAL CHAMBER"
-    },
-    {
-        name: "VOLCANIC CORE",
-        time: 180,
-        vent: true,
-        speed: 265,
-        mission: "Complete the final energy puzzle and escape the volcanic core.",
-        status: "LEVEL 03 - VOLCANIC CORE"
-    }
-];
 
 let level = 1;
 let score = 0;
-let lives = 3;
-let time = 150;
+let hp = 100;
+let time = 90;
 
 let running = false;
-let paused = false;
-let gameOver = false;
-let gameWon = false;
-let bridgeOpen = false;
-let captured = false;
+let frame = 0;
 
-let animationTime = 0;
-let focus = 0.5;
-let focusDirection = 1;
-let messageTimer = 0;
+let player;
+let crystals = [];
+let enemies = [];
+let traps = [];
+let particles = [];
+let boss = null;
 
-let animationFrame = null;
+let angle = 0;
+let focused = false;
+let bridge = false;
+let gate = false;
+let energy = 100;
+
+let dashCooldown = 0;
+let lavaWave = 0;
 let lastTime = 0;
+let accumulator = 0;
 
-const keys = {};
-const particles = [];
-const stars = [];
+let keys = {};
+let message = "Collect the crystals!";
 
-const player = {
-    x: 65,
-    y: FLOOR - 42,
-    w: 30,
-    h: 42,
-    vx: 0,
-    vy: 0,
-    speed: 235,
-    jump: -480,
-    onGround: true,
-    facing: 1,
-    carrying: null,
-    invincible: 0
-};
+const stages = [
+ {
+  name: "EMBER CAVERN",
+  time: 90,
+  crystals: 2,
+  enemies: 1,
+  traps: 0
+ },
+ {
+  name: "CRUSTFALL TEMPLE",
+  time: 100,
+  crystals: 3,
+  enemies: 2,
+  traps: 3
+ },
+ {
+  name: "MAGMA CORE",
+  time: 120,
+  crystals: 3,
+  enemies: 0,
+  traps: 4
+ }
+];
 
-let blocks = [];
-let pads = [];
+function hud() {
+ $("level").textContent = level;
+ $("score").textContent = score;
+ $("hp").textContent = hp;
+ $("time").textContent = Math.max(0, Math.ceil(time));
 
-const vent = {
-    x: 570,
-    direction: 1,
-    active: false,
-    speed: 105
-};
+ $("objective").textContent = stages[level-1].name;
+ $("message").textContent = message;
 
-// ==========================================
-// LEVEL SETUP
-// ==========================================
-
-function setupLevel() {
-    const data = LEVELS[level - 1];
-
-    time = data.time;
-    bridgeOpen = false;
-    captured = false;
-    gameOver = false;
-    gameWon = false;
-
-    player.x = 65;
-    player.y = FLOOR - player.h;
-    player.vx = 0;
-    player.vy = 0;
-    player.speed = data.speed;
-    player.carrying = null;
-    player.onGround = true;
-    player.invincible = 2;
-
-    blocks = [
-        {
-            x: 160,
-            y: FLOOR - 12,
-            color: "#ff465f",
-            polarity: "RED",
-            placed: false
-        },
-        {
-            x: 230,
-            y: FLOOR - 12,
-            color: "#43dcff",
-            polarity: "BLUE",
-            placed: false
-        }
-    ];
-
-    pads = [
-        {
-            x: 310,
-            required: "BLUE",
-            color: "#43dcff",
-            filled: false
-        },
-        {
-            x: 420,
-            required: "RED",
-            color: "#ff465f",
-            filled: false
-        }
-    ];
-
-    vent.x = 565;
-    vent.direction = 1;
-    vent.active = data.vent;
-    vent.speed = level === 3 ? 145 : 105;
-
-    focus = 0.5;
-    focusDirection = 1;
-
-    particles.length = 0;
-
-    $("missionText").textContent = data.mission;
-    $("missionStatus").textContent = data.status;
-
-    updateHUD();
-    updateObjectives();
-    updateFocus();
+ $("energyBar").style.width = energy + "%";
 }
 
-// ==========================================
-// GAME START / LEVEL PROGRESSION
-// ==========================================
+function loadLevel() {
+ const s = stages[level-1];
 
-function stopLoop() {
-    if (animationFrame !== null) {
-        cancelAnimationFrame(animationFrame);
-        animationFrame = null;
-    }
-}
+ time = s.time;
 
-function startLoop() {
-    stopLoop();
-    lastTime = performance.now();
-    animationFrame = requestAnimationFrame(gameLoop);
+ player = {
+  x: 65,
+  y: 380,
+  vx: 0,
+  vy: 0,
+  w: 26,
+  h: 36,
+  jumps: 0,
+  face: 1,
+  inv: 0
+ };
+
+ angle = 0;
+ focused = false;
+ bridge = false;
+ gate = false;
+ energy = 100;
+ dashCooldown = 0;
+ lavaWave = 0;
+
+ crystals = [
+  {x:230,y:405,type:"red",got:false},
+  {x:700,y:405,type:"blue",got:false},
+  {x:470,y:300,type:"red",got:false}
+ ].slice(0,s.crystals);
+
+ enemies = [];
+
+ for(let i=0;i<s.enemies;i++) {
+  enemies.push({
+   x:650+i*100,
+   y:415,
+   speed:1+i*.4
+  });
+ }
+
+ traps = [];
+
+ for(let i=0;i<s.traps;i++) {
+  traps.push({
+   x:180+i*210,
+   y:410,
+   phase:i*2
+  });
+ }
+
+ particles = [];
+
+ boss = level===3
+ ? {x:740,y:355,hp:5,max:5,attack:0}
+ : null;
+
+ message = "Collect the crystals!";
+ hud();
 }
 
 function startGame() {
-    level = 1;
-    score = 0;
-    lives = 3;
+ level = 1;
+ score = 0;
+ hp = 100;
+ running = true;
 
-    running = true;
-    paused = false;
-    gameOver = false;
-    gameWon = false;
+ $("startScreen").classList.add("hidden");
+ $("endScreen").classList.add("hidden");
 
-    hideOverlays();
-    setupLevel();
-    startLoop();
+ loadLevel();
 }
 
-function loadNextLevel() {
-    if (level >= 3) {
-        startGame();
-        return;
-    }
+function restart() {
+ if(!running) {
+  startGame();
+  return;
+ }
 
-    level++;
-
-    running = true;
-    paused = false;
-
-    hideOverlays();
-    setupLevel();
-    startLoop();
+ hp = 100;
+ loadLevel();
 }
 
-function restartCurrentLevel() {
-    lives = 3;
-    running = true;
-    paused = false;
+function turn(d) {
+ if(!running)return;
 
-    hideOverlays();
-    setupLevel();
-    startLoop();
+ angle += d*Math.PI/4;
+ focused = false;
+
+ message = "Aperture rotated!";
+ hud();
 }
 
-function hideOverlays() {
-    $("menuOverlay").classList.add("hidden");
-    $("pauseOverlay").classList.add("hidden");
-    $("resultOverlay").classList.add("hidden");
+function doFocus() {
+ if(!running || energy<10)return;
+
+ focused = !focused;
+
+ if(focused) {
+  angle = Math.round(angle/(Math.PI/2))*(Math.PI/2);
+ }
+
+ message = focused
+ ? "Aperture focused!"
+ : "Focus released!";
+
+ hud();
 }
 
-// ==========================================
-// PAUSE
-// ==========================================
-
-function togglePause() {
-    if (!running || gameOver || gameWon) return;
-
-    paused = !paused;
-
-    $("pauseOverlay").classList.toggle("hidden", !paused);
-
-    if (paused) {
-        stopLoop();
-    } else {
-        startLoop();
-    }
+function moveLeft() {
+ if(running) {
+  player.vx = -5;
+  player.face = -1;
+ }
 }
 
-// ==========================================
-// INPUT
-// ==========================================
-
-window.addEventListener("keydown", event => {
-    const blocked = [
-        "ArrowLeft",
-        "ArrowRight",
-        "ArrowUp",
-        "Space"
-    ];
-
-    if (blocked.includes(event.code)) {
-        event.preventDefault();
-    }
-
-    if (keys[event.code]) return;
-    keys[event.code] = true;
-
-    if (event.code === "KeyP") {
-        togglePause();
-        return;
-    }
-
-    if (event.code === "KeyR") {
-        if (!running || gameOver || gameWon) {
-            restartCurrentLevel();
-        }
-        return;
-    }
-
-    if (!running || paused || gameOver || gameWon) return;
-
-    if (event.code === "KeyE") {
-        interact();
-    }
-
-    if (event.code === "Space") {
-        captureSilhouette();
-    }
-});
-
-window.addEventListener("keyup", event => {
-    keys[event.code] = false;
-});
-
-window.addEventListener("blur", () => {
-    Object.keys(keys).forEach(key => {
-        keys[key] = false;
-    });
-
-    if (running && !paused) {
-        togglePause();
-    }
-});
-
-// ==========================================
-// BUTTONS
-// ==========================================
-
-$("playBtn").addEventListener("click", startGame);
-$("resumeBtn").addEventListener("click", togglePause);
-
-$("resultBtn").addEventListener("click", () => {
-    if (gameOver) {
-        restartCurrentLevel();
-    } else if (gameWon && level < 3) {
-        loadNextLevel();
-    } else if (gameWon && level === 3) {
-        startGame();
-    }
-});
-
-// ==========================================
-// MOBILE CONTROLS
-// ==========================================
-
-function mobileControl(buttonId, key) {
-    const button = $(buttonId);
-
-    button.addEventListener("pointerdown", event => {
-        event.preventDefault();
-        keys[key] = true;
-        button.setPointerCapture?.(event.pointerId);
-    });
-
-    ["pointerup", "pointercancel", "lostpointercapture"].forEach(type => {
-        button.addEventListener(type, () => {
-            keys[key] = false;
-        });
-    });
+function moveRight() {
+ if(running) {
+  player.vx = 5;
+  player.face = 1;
+ }
 }
 
-mobileControl("leftBtn", "ArrowLeft");
-mobileControl("rightBtn", "ArrowRight");
+function jump() {
+ if(!running)return;
 
-$("jumpBtn").addEventListener("pointerdown", event => {
-    event.preventDefault();
+ if(player.jumps<2) {
+  player.vy = -10;
+  player.jumps++;
 
-    if (running && !paused && player.onGround) {
-        player.vy = player.jump;
-        player.onGround = false;
-    }
-});
-
-$("interactBtn").addEventListener("pointerdown", event => {
-    event.preventDefault();
-    if (running && !paused) interact();
-});
-
-$("captureBtn").addEventListener("pointerdown", event => {
-    event.preventDefault();
-    if (running && !paused) captureSilhouette();
-});
-
-// ==========================================
-// CRYSTAL COLLECTION AND PLACEMENT
-// ==========================================
-
-function interact() {
-    if (!running || paused) return;
-
-    const center = player.x + player.w / 2;
-
-    if (!player.carrying) {
-        let nearest = null;
-        let distance = 75;
-
-        blocks.forEach(block => {
-            if (block.placed) return;
-
-            const d = Math.abs(center - block.x);
-
-            if (d < distance) {
-                distance = d;
-                nearest = block;
-            }
-        });
-
-        if (!nearest) {
-            showMessage("Move close to a glowing crystal!");
-            return;
-        }
-
-        player.carrying = nearest;
-
-        showMessage(nearest.polarity + " CRYSTAL COLLECTED!");
-        createParticles(nearest.x, nearest.y, nearest.color, 18);
-
-        updateObjectives();
-        return;
-    }
-
-    let nearestPad = null;
-    let distance = 85;
-
-    pads.forEach(pad => {
-        if (pad.filled) return;
-
-        const d = Math.abs(center - pad.x);
-
-        if (d < distance) {
-            distance = d;
-            nearestPad = pad;
-        }
-    });
-
-    if (!nearestPad) {
-        showMessage("Move close to the glowing matching pad!");
-        return;
-    }
-
-    if (player.carrying.polarity !== nearestPad.required) {
-        showMessage("This pad needs " + nearestPad.required + "!");
-        return;
-    }
-
-    nearestPad.filled = true;
-    player.carrying.placed = true;
-    player.carrying.x = nearestPad.x;
-    player.carrying.y = FLOOR - 12;
-
-    createParticles(
-        nearestPad.x,
-        FLOOR - 30,
-        nearestPad.color,
-        25
-    );
-
-    player.carrying = null;
-
-    score += 100;
-
-    showMessage("PERFECT MATCH! +100 POINTS");
-
-    updateObjectives();
-    checkBridge();
-    updateHUD();
+  burst(player.x,player.y,"#ffb85b",8);
+ }
 }
 
-function checkBridge() {
-    if (!pads.every(pad => pad.filled)) return;
-    if (bridgeOpen) return;
+function doDash() {
+ if(!running || dashCooldown>0)return;
 
-    bridgeOpen = true;
-    score += 200;
+ player.vx = player.face*12;
+ player.vy = -1;
 
-    createParticles(590, FLOOR - 20, "#54eaff", 65);
+ dashCooldown = 65;
 
-    showMessage("ENERGY BRIDGE ACTIVATED!");
-
-    $("missionText").textContent =
-        "Bridge open! Move to the glowing aperture and press SPACE.";
-
-    updateObjectives();
-    updateHUD();
+ burst(player.x,player.y,"#ffad46",12);
 }
 
-// ==========================================
-// APERTURE
-// ==========================================
+function burst(x,y,color,n) {
+ for(let i=0;i<n;i++) {
+  let a = Math.random()*Math.PI*2;
+  let s = 1+Math.random()*4;
 
-function captureSilhouette() {
-    if (!running || paused) return;
-
-    if (!bridgeOpen) {
-        showMessage("Collect both crystals and activate the bridge first!");
-        return;
-    }
-
-    if (captured) {
-        showMessage("Capture complete! Reach the EXIT on the right.");
-        return;
-    }
-
-    const distance = Math.abs(
-        player.x + player.w / 2 - 780
-    );
-
-    if (distance > 135) {
-        showMessage("Move closer to the glowing aperture!");
-        return;
-    }
-
-    // Beginner-friendly capture: no precise timing required.
-    captured = true;
-    score += 300;
-
-    createParticles(780, 225, "#6cfff0", 70);
-
-    showMessage("APERTURE CAPTURED! +300 POINTS");
-
-    $("missionText").textContent =
-        "Great! Now cross the bridge and reach the EXIT.";
-
-    updateObjectives();
-    updateHUD();
+  particles.push({
+   x,y,
+   vx:Math.cos(a)*s,
+   vy:Math.sin(a)*s,
+   life:30,
+   color
+  });
+ }
 }
 
-// ==========================================
-// PLAYER MOVEMENT
-// ==========================================
+function hit(d) {
+ if(player.inv>0)return;
 
-function updatePlayer(dt) {
-    let direction = 0;
+ hp -= d;
+ player.inv = 65;
 
-    if (keys.ArrowLeft || keys.KeyA) direction--;
-    if (keys.ArrowRight || keys.KeyD) direction++;
+ burst(player.x,player.y,"#ff3523",14);
 
-    player.vx = direction * player.speed;
+ message = "WARNING! AVOID THE HAZARDS!";
 
-    if (direction !== 0) {
-        player.facing = direction;
-    }
-
-    const oldX = player.x;
-
-    player.x += player.vx * dt;
-
-    player.x = Math.max(
-        5,
-        Math.min(W - player.w - 5, player.x)
-    );
-
-    // Prevent falling into the pit before bridge activation.
-    if (!bridgeOpen) {
-        if (
-            player.x + player.w > PIT_LEFT &&
-            oldX + player.w <= PIT_LEFT
-        ) {
-            player.x = PIT_LEFT - player.w;
-        }
-
-        if (
-            player.x < PIT_RIGHT &&
-            oldX >= PIT_RIGHT
-        ) {
-            player.x = PIT_RIGHT;
-        }
-
-        if (
-            player.x + player.w > PIT_LEFT &&
-            player.x < PIT_RIGHT
-        ) {
-            player.x = oldX;
-        }
-    }
-
-    if (
-        (keys.ArrowUp || keys.KeyW) &&
-        player.onGround
-    ) {
-        player.vy = player.jump;
-        player.onGround = false;
-    }
-
-    player.vy += 1100 * dt;
-    player.y += player.vy * dt;
-
-    const center = player.x + player.w / 2;
-
-    const overPlatform =
-        center < PIT_LEFT ||
-        center > PIT_RIGHT ||
-        bridgeOpen;
-
-    if (overPlatform && player.y + player.h >= FLOOR) {
-        player.y = FLOOR - player.h;
-        player.vy = 0;
-        player.onGround = true;
-    } else {
-        player.onGround = false;
-    }
-
-    if (player.y > H + 30) {
-        loseLife();
-    }
-
-    if (player.invincible > 0) {
-        player.invincible -= dt;
-    }
-
-    if (player.carrying) {
-        player.carrying.x = center;
-        player.carrying.y = player.y - 15;
-    }
+ if(hp<=0)finish(false);
 }
 
-// ==========================================
-// VENT HAZARD
-// ==========================================
+function update() {
+ if(!running)return;
 
-function updateVent(dt) {
-    if (!vent.active || !bridgeOpen) return;
+ frame++;
 
-    vent.x += vent.direction * vent.speed * dt;
+ time -= 1/60;
 
-    if (vent.x > 665) vent.direction = -1;
-    if (vent.x < 525) vent.direction = 1;
+ if(time<=0) {
+  finish(false);
+  return;
+ }
 
-    const playerCenter = player.x + player.w / 2;
+ if(player.inv>0)player.inv--;
+ if(dashCooldown>0)dashCooldown--;
 
-    const close = Math.abs(playerCenter - vent.x) < 25;
-    const nearFloor = player.y + player.h > FLOOR - 55;
+ if(keys.left) {
+  player.vx = -4.2;
+  player.face = -1;
+ }
 
-    if (close && nearFloor && player.invincible <= 0) {
-        loseLife();
-    }
+ if(keys.right) {
+  player.vx = 4.2;
+  player.face = 1;
+ }
+
+ if(!keys.left&&!keys.right) {
+  player.vx *= .78;
+ }
+
+ player.x += player.vx;
+
+ player.vy += .42;
+ player.y += player.vy;
+
+ // Main ground
+ if(player.y+player.h>=450) {
+  player.y = 450-player.h;
+  player.vy = 0;
+  player.jumps = 0;
+ }
+
+ // Central platform
+ if(
+  player.x>320 &&
+  player.x<580 &&
+  player.y+player.h>=350 &&
+  player.y+player.h<=370 &&
+  player.vy>0
+ ) {
+  player.y = 350-player.h;
+  player.vy = 0;
+  player.jumps = 0;
+ }
+
+ player.x = Math.max(10,Math.min(880,player.x));
+
+ // Crystal collection
+ crystals.forEach(b=>{
+  if(!b.got &&
+  Math.hypot(player.x-b.x,player.y-b.y)<32) {
+
+   b.got = true;
+   score += 150;
+
+   burst(
+    b.x,b.y,
+    b.type==="red"?"#ff5544":"#42aaff",
+    22
+   );
+
+   message = b.type.toUpperCase()+" CRYSTAL COLLECTED!";
+  }
+ });
+
+ const collected = crystals.every(b=>b.got);
+ const aligned = Math.abs(Math.sin(angle))<.2;
+
+ // Aperture bridge
+ energy = Math.min(
+  100,
+  energy+(focused?-.18:.08)
+ );
+
+ if(energy<=0) {
+  energy=0;
+  focused=false;
+ }
+
+ if(
+  collected &&
+  focused &&
+  aligned &&
+  energy>5 &&
+  !bridge
+ ) {
+  bridge=true;
+  score+=300;
+
+  burst(450,400,"#ffd477",35);
+
+  message="MAGNETIC BRIDGE ACTIVATED!";
+ }
+
+ // Enemy movement
+ enemies.forEach(e=>{
+  if(player.x>e.x)e.x+=e.speed;
+  else e.x-=e.speed;
+
+  e.y=415+Math.sin(frame*.07)*4;
+
+  if(
+   Math.hypot(player.x-e.x,player.y-e.y)<35
+  )hit(12);
+ });
+
+ // Moving traps
+ traps.forEach(t=>{
+  t.currentY=t.y+Math.sin(frame*.045+t.phase)*65;
+
+  if(
+   Math.hypot(player.x-t.x,player.y-t.currentY)<35
+  )hit(15);
+ });
+
+ // Lava wave
+ if(level===2) {
+  lavaWave=(lavaWave+2.4)%1100;
+
+  if(
+   Math.abs(player.x-lavaWave)<30 &&
+   player.y>370
+  )hit(12);
+ }
+
+ // Boss fight
+ if(boss) {
+  boss.x=735+Math.sin(frame*.025)*65;
+  boss.y=350+Math.sin(frame*.04)*22;
+
+  boss.attack++;
+
+  if(boss.attack>130) {
+   boss.attack=0;
+
+   if(Math.abs(player.x-boss.x)<90) {
+    hit(18);
+   }
+
+   burst(boss.x-40,boss.y+20,"#ff6a25",10);
+  }
+
+  if(
+   collected &&
+   focused &&
+   aligned &&
+   Math.hypot(player.x-boss.x,player.y-boss.y)<230 &&
+   frame%60===0 &&
+   boss.hp>0
+  ) {
+   boss.hp--;
+   score+=250;
+
+   burst(boss.x,boss.y,"#ffc052",30);
+
+   message="BOSS HIT! KEEP FOCUSING!";
+
+   if(boss.hp<=0) {
+    gate=true;
+    score+=1000;
+    message="MAGMA GUARDIAN DEFEATED!";
+   }
+  }
+ }
+
+ // Exit
+ if(level<3&&bridge&&player.x>840) {
+  gate=true;
+ }
+
+ if(level===3&&boss&&boss.hp<=0) {
+  gate=true;
+ }
+
+ if(gate&&player.x>850) {
+  if(level<3) {
+   score+=500;
+   level++;
+   hp=Math.min(100,hp+25);
+
+   loadLevel();
+  } else {
+   finish(true);
+  }
+
+  return;
+ }
+
+ particles.forEach(p=>{
+  p.x+=p.vx;
+  p.y+=p.vy;
+  p.vy+=.08;
+  p.life--;
+ });
+
+ particles=particles.filter(p=>p.life>0);
+
+ if(frame%10===0)hud();
 }
 
-// ==========================================
-// LIFE SYSTEM
-// ==========================================
+function background() {
+ let g=ctx.createLinearGradient(0,0,0,H);
 
-function loseLife() {
-    if (player.invincible > 0 || gameOver) return;
+ g.addColorStop(0,"#111426");
+ g.addColorStop(.7,"#351b28");
+ g.addColorStop(1,"#70200f");
 
-    lives--;
+ ctx.fillStyle=g;
+ ctx.fillRect(0,0,W,H);
 
-    player.invincible = 2;
-    player.x = 440;
-    player.y = FLOOR - player.h;
-    player.vy = 0;
-    player.onGround = true;
+ // Cave roof
+ ctx.fillStyle="#181522";
 
-    showMessage("WATCH OUT! ONE LIFE LOST!");
+ ctx.beginPath();
+ ctx.moveTo(0,0);
 
-    createParticles(player.x, player.y, "#ff7445", 25);
+ for(let x=0;x<=W;x+=35) {
+  ctx.lineTo(x,65+Math.sin(x*.03)*18);
+ }
 
-    updateHUD();
+ ctx.lineTo(W,0);
+ ctx.fill();
 
-    if (lives <= 0) {
-        endGame(false);
-    }
+ // Crystals in background
+ for(let i=0;i<12;i++) {
+  let x=(i*85+30)%W;
+  let y=110+(i*57)%240;
+
+  ctx.fillStyle="#ff5930";
+  ctx.globalAlpha=.45;
+
+  ctx.beginPath();
+  ctx.moveTo(x,y);
+  ctx.lineTo(x+12,y+30);
+  ctx.lineTo(x-12,y+30);
+  ctx.fill();
+
+  ctx.globalAlpha=1;
+ }
+
+ // Lava
+ ctx.fillStyle="#54150d";
+ ctx.fillRect(0,465,W,35);
+
+ ctx.shadowColor="#ff3d12";
+ ctx.shadowBlur=22;
+
+ ctx.fillStyle="#f33e12";
+
+ ctx.beginPath();
+ ctx.moveTo(0,465);
+
+ for(let x=0;x<=W;x+=10) {
+  ctx.lineTo(
+   x,
+   465+Math.sin(x*.035+frame*.045)*6
+  );
+ }
+
+ ctx.lineTo(W,500);
+ ctx.lineTo(0,500);
+ ctx.fill();
+
+ ctx.shadowBlur=0;
 }
 
-// ==========================================
-// WIN / LOSE
-// ==========================================
+function drawPlatform(x,y,w) {
+ ctx.fillStyle="#40323b";
+ ctx.fillRect(x,y,w,17);
 
-function endGame(won) {
-    running = false;
-    paused = false;
-
-    stopLoop();
-
-    gameWon = won;
-    gameOver = !won;
-
-    $("resultOverlay").classList.remove("hidden");
-
-    if (won) {
-        score += 500;
-
-        $("resultIcon").textContent = level === 3 ? "🏆" : "🔥";
-
-        $("resultTitle").textContent =
-            level === 3 ? "VOLCANO MASTER!" : "LEVEL " + level + " COMPLETE!";
-
-        $("resultDescription").textContent =
-            level === 3
-                ? "You escaped the volcanic core! Final score: " + score
-                : "Amazing work! Your score is " + score;
-
-        $("resultBtn").textContent =
-            level < 3 ? "NEXT LEVEL →" : "PLAY AGAIN";
-    } else {
-        $("resultIcon").textContent = "🌋";
-        $("resultTitle").textContent = "MISSION FAILED";
-
-        $("resultDescription").textContent =
-            "The chamber was too challenging. Try again! Score: " + score;
-
-        $("resultBtn").textContent = "RETRY LEVEL";
-    }
-
-    updateHUD();
+ ctx.fillStyle="#c06a4b";
+ ctx.fillRect(x,y,w,4);
 }
-
-// ==========================================
-// FOCUS DISPLAY
-// ==========================================
-
-function updateFocus(dt = 0) {
-    focus += focusDirection * dt * 0.65;
-
-    if (focus >= 1) {
-        focus = 1;
-        focusDirection = -1;
-    }
-
-    if (focus <= 0) {
-        focus = 0;
-        focusDirection = 1;
-    }
-
-    $("focusIndicator").style.left = (focus * 100) + "%";
-
-    const inZone = focus >= 0.42 && focus <= 0.58;
-
-    $("focusLabel").textContent =
-        inZone ? "PERFECT FOCUS" : "CALIBRATING";
-
-    $("focusLabel").style.color =
-        inZone ? "#5dffb0" : "#ffad55";
-}
-
-// ==========================================
-// PARTICLES
-// ==========================================
-
-function createParticles(x, y, color, count) {
-    for (let i = 0; i < count; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 40 + Math.random() * 160;
-
-        particles.push({
-            x,
-            y,
-            vx: Math.cos(angle) * speed,
-            vy: Math.sin(angle) * speed,
-            life: 0.7 + Math.random() * 0.8,
-            maxLife: 1.5,
-            size: 2 + Math.random() * 4,
-            color
-        });
-    }
-}
-
-function updateParticles(dt) {
-    for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i];
-
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.vy += 35 * dt;
-        p.life -= dt;
-
-        if (p.life <= 0) {
-            particles.splice(i, 1);
-        }
-    }
-}
-
-// ==========================================
-// BACKGROUND
-// ==========================================
-
-function drawBackground() {
-    const palettes = [
-        ["#10172c", "#282039", "#4b1d22"],
-        ["#101b36", "#292344", "#552344"],
-        ["#160f2d", "#3a1c39", "#692323"]
-    ];
-
-    const colors = palettes[level - 1];
-
-    const gradient = ctx.createLinearGradient(0, 0, 0, H);
-    gradient.addColorStop(0, colors[0]);
-    gradient.addColorStop(0.55, colors[1]);
-    gradient.addColorStop(1, colors[2]);
-
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, W, H);
-
-    // Distant mountains
-    for (let i = 0; i < 10; i++) {
-        const x = i * 110 - 30;
-
-        ctx.fillStyle = i % 2 === 0 ? "#29283d" : "#343047";
-
-        ctx.beginPath();
-        ctx.moveTo(x, 355);
-        ctx.lineTo(x + 65, 150 + (i % 3) * 25);
-        ctx.lineTo(x + 145, 355);
-        ctx.closePath();
-        ctx.fill();
-    }
-
-    // Volcano glow
-    const glow = ctx.createRadialGradient(
-        480, 350, 5,
-        480, 350, 350
-    );
-
-    glow.addColorStop(0, "rgba(255,80,25,0.22)");
-    glow.addColorStop(1, "rgba(255,50,20,0)");
-
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, W, H);
-
-    // Floating embers
-    for (let i = 0; i < 48; i++) {
-        const x = (i * 83 + animationTime * (15 + i % 5)) % W;
-        const y = H - ((i * 47 + animationTime * 25) % 430);
-
-        ctx.globalAlpha = 0.35 + Math.sin(animationTime * 2 + i) * 0.2;
-        ctx.fillStyle = i % 3 === 0 ? "#ffd16b" : "#ff843d";
-
-        ctx.beginPath();
-        ctx.arc(x, y, 1.5 + (i % 3), 0, Math.PI * 2);
-        ctx.fill();
-    }
-
-    ctx.globalAlpha = 1;
-
-    // Level title
-    ctx.textAlign = "left";
-    ctx.font = "bold 13px Orbitron, sans-serif";
-    ctx.fillStyle = "rgba(255,220,180,0.7)";
-    ctx.fillText(LEVELS[level - 1].name, 22, 30);
-}
-
-// ==========================================
-// WORLD AND LAVA
-// ==========================================
-
-function drawWorld() {
-    ctx.fillStyle = "#393447";
-    ctx.fillRect(0, FLOOR, PIT_LEFT, H - FLOOR);
-    ctx.fillRect(PIT_RIGHT, FLOOR, W - PIT_RIGHT, H - FLOOR);
-
-    ctx.fillStyle = "#ff8134";
-    ctx.fillRect(0, FLOOR, PIT_LEFT, 5);
-    ctx.fillRect(PIT_RIGHT, FLOOR, W - PIT_RIGHT, 5);
-
-    const lava = ctx.createLinearGradient(0, FLOOR, 0, H);
-    lava.addColorStop(0, "#ff842e");
-    lava.addColorStop(0.5, "#ed4220");
-    lava.addColorStop(1, "#761b1b");
-
-    ctx.fillStyle = lava;
-    ctx.fillRect(PIT_LEFT, FLOOR, PIT_RIGHT - PIT_LEFT, H - FLOOR);
-
-    // Animated lava bubbles
-    for (let i = 0; i < 15; i++) {
-        const x = PIT_LEFT + i * 13;
-        const y = FLOOR + 20 + Math.sin(animationTime * 4 + i) * 7;
-
-        ctx.fillStyle = i % 2 === 0 ? "#ffd16a" : "#ffb34d";
-
-        ctx.beginPath();
-        ctx.arc(x, y, 3 + Math.sin(animationTime + i), 0, Math.PI * 2);
-        ctx.fill();
-    }
-
-    // Bridge
-    if (bridgeOpen) {
-        ctx.save();
-        ctx.shadowBlur = 25;
-        ctx.shadowColor = "#45dfff";
-
-        ctx.fillStyle = "#245d7c";
-        ctx.fillRect(PIT_LEFT, FLOOR - 13, PIT_RIGHT - PIT_LEFT, 13);
-
-        ctx.fillStyle = "#74f3ff";
-        ctx.fillRect(PIT_LEFT, FLOOR - 13, PIT_RIGHT - PIT_LEFT, 4);
-
-        ctx.restore();
-
-        for (let i = 0; i < 7; i++) {
-            ctx.fillStyle = "#c3fbff";
-            ctx.fillRect(PIT_LEFT + i * 27 + 5, FLOOR - 9, 3, 7);
-        }
-    } else {
-        ctx.textAlign = "center";
-        ctx.font = "bold 13px Orbitron, sans-serif";
-        ctx.fillStyle = "#ffd16b";
-        ctx.fillText("BRIDGE LOCKED", 595, 425);
-    }
-
-    // Exit
-    ctx.save();
-    ctx.shadowBlur = 18;
-    ctx.shadowColor = captured ? "#64ffbf" : "#ff9b48";
-
-    ctx.fillStyle = captured ? "#64ffbf" : "#ff9b48";
-    ctx.fillRect(906, 360, 35, 90);
-
-    ctx.fillStyle = "#171a2c";
-    ctx.fillRect(914, 370, 19, 80);
-
-    ctx.restore();
-
-    ctx.textAlign = "center";
-    ctx.font = "bold 13px Orbitron, sans-serif";
-    ctx.fillStyle = captured ? "#64ffbf" : "#ffcf86";
-    ctx.fillText("EXIT", 923, 345);
-}
-
-// ==========================================
-// PADS
-// ==========================================
-
-function drawPads() {
-    pads.forEach(pad => {
-        ctx.save();
-
-        ctx.shadowBlur = 18;
-        ctx.shadowColor = pad.color;
-
-        ctx.fillStyle = "#1b2338";
-        ctx.fillRect(pad.x - 31, FLOOR - 15, 62, 15);
-
-        ctx.strokeStyle = pad.filled ? pad.color : "#8491a9";
-        ctx.lineWidth = 3;
-        ctx.strokeRect(pad.x - 26, FLOOR - 40, 52, 25);
-
-        ctx.restore();
-
-        ctx.textAlign = "center";
-        ctx.font = "bold 11px Arial";
-        ctx.fillStyle = pad.color;
-
-        ctx.fillText(
-            pad.filled ? "ACTIVE ✓" : pad.required,
-            pad.x,
-            FLOOR - 50
-        );
-
-        if (pad.filled) {
-            ctx.fillStyle = pad.color;
-            ctx.fillRect(pad.x - 16, FLOOR - 35, 32, 15);
-        }
-    });
-}
-
-// ==========================================
-// ENERGY BLOCKS
-// ==========================================
-
-function drawBlocks() {
-    blocks.forEach(block => {
-        if (block.placed) return;
-
-        const bob = Math.sin(animationTime * 3 + block.x) * 4;
-
-        ctx.save();
-        ctx.translate(block.x, block.y + bob);
-
-        ctx.shadowBlur = 22;
-        ctx.shadowColor = block.color;
-        ctx.fillStyle = block.color;
-        ctx.fillRect(-12, -12, 24, 24);
-
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(-12, -12, 24, 24);
-
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 11px Arial";
-        ctx.textAlign = "center";
-        ctx.fillText(block.polarity[0], 0, 4);
-
-        ctx.restore();
-    });
-
-    if (player.carrying) {
-        ctx.save();
-
-        ctx.shadowBlur = 20;
-        ctx.shadowColor = player.carrying.color;
-        ctx.fillStyle = player.carrying.color;
-
-        ctx.fillRect(player.x + 5, player.y - 27, 20, 20);
-
-        ctx.restore();
-    }
-}
-
-// ==========================================
-// PLAYER
-// ==========================================
-
-function drawPlayer() {
-    const x = player.x;
-    const y = player.y;
-
-    if (
-        player.invincible > 0 &&
-        Math.floor(animationTime * 12) % 2 === 0
-    ) {
-        return;
-    }
-
-    // Shadow
-    ctx.fillStyle = "rgba(0,0,0,0.35)";
-    ctx.beginPath();
-    ctx.ellipse(x + 15, FLOOR, 18, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Backpack
-    ctx.fillStyle = "#ff9e42";
-    ctx.fillRect(x - 2, y + 16, 8, 17);
-
-    // Body
-    ctx.save();
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = "#40dfff";
-    ctx.fillStyle = "#35b8eb";
-    ctx.fillRect(x + 4, y + 13, 22, 25);
-    ctx.restore();
-
-    // Head
-    ctx.fillStyle = "#f1c7a2";
-    ctx.beginPath();
-    ctx.arc(x + 15, y + 9, 11, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Hair
-    ctx.fillStyle = "#29243a";
-    ctx.fillRect(x + 6, y - 1, 18, 5);
-
-    // Eye
-    ctx.fillStyle = "#15172b";
-    ctx.fillRect(player.facing > 0 ? x + 20 : x + 7, y + 7, 3, 3);
-
-    // Walking legs
-    const step = player.vx !== 0
-        ? Math.sin(animationTime * 14) * 3
-        : 0;
-
-    ctx.fillStyle = "#172c49";
-    ctx.fillRect(x + 5, y + 34, 8, 9 + step);
-    ctx.fillRect(x + 18, y + 34, 8, 9 - step);
-}
-
-// ==========================================
-// APERTURE
-// ==========================================
 
 function drawAperture() {
-    const x = 780;
-    const y = 225;
+ ctx.save();
 
-    ctx.save();
-    ctx.translate(x, y);
+ ctx.translate(450,195);
 
-    ctx.shadowBlur = 28;
-    ctx.shadowColor = captured ? "#5dffca" : "#ff963d";
+ ctx.shadowColor="#ff632a";
+ ctx.shadowBlur=focused?35:16;
 
-    ctx.strokeStyle = captured ? "#5dffca" : "#ff9c45";
-    ctx.lineWidth = 9;
+ ctx.strokeStyle="#a9503b";
+ ctx.lineWidth=13;
 
-    ctx.beginPath();
-    ctx.arc(0, 0, 67, 0, Math.PI * 2);
-    ctx.stroke();
+ ctx.beginPath();
+ ctx.arc(0,0,78,0,Math.PI*2);
+ ctx.stroke();
 
-    ctx.shadowBlur = 0;
+ ctx.rotate(angle);
 
-    // Rotating iris
-    for (let i = 0; i < 6; i++) {
-        const angle = i * Math.PI / 3 + animationTime * 0.35;
+ for(let i=0;i<8;i++) {
+  ctx.rotate(Math.PI/4);
 
-        ctx.save();
-        ctx.rotate(angle);
+  ctx.fillStyle=focused
+   ? "#ffc16d"
+   : "#9c4b3a";
 
-        ctx.fillStyle = "#5a6682";
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(40, -13);
-        ctx.lineTo(55, 0);
-        ctx.lineTo(40, 13);
-        ctx.closePath();
-        ctx.fill();
+  ctx.beginPath();
 
-        ctx.strokeStyle = "#bdcce4";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+  ctx.moveTo(0,0);
+  ctx.lineTo(18,-57);
+  ctx.lineTo(0,-85);
+  ctx.lineTo(-18,-57);
 
-        ctx.restore();
-    }
+  ctx.closePath();
+  ctx.fill();
+ }
 
-    ctx.fillStyle = captured ? "#5dffca" : "#263b60";
-    ctx.beginPath();
-    ctx.arc(0, 0, 21, 0, Math.PI * 2);
-    ctx.fill();
+ ctx.restore();
 
-    ctx.restore();
+ if(focused) {
+  let g=ctx.createLinearGradient(450,280,450,460);
 
-    ctx.textAlign = "center";
-    ctx.font = "bold 13px Orbitron, sans-serif";
-    ctx.fillStyle = captured ? "#5dffca" : "#ffffff";
+  g.addColorStop(0,"#ffc15b66");
+  g.addColorStop(1,"#ffbd0000");
 
-    ctx.fillText(captured ? "CAPTURED" : "APERTURE", x, 137);
+  ctx.fillStyle=g;
+
+  ctx.beginPath();
+  ctx.moveTo(420,280);
+  ctx.lineTo(480,280);
+  ctx.lineTo(650,465);
+  ctx.lineTo(250,465);
+  ctx.fill();
+ }
+
+ ctx.fillStyle="white";
+ ctx.font="bold 13px Arial";
+ ctx.textAlign="center";
+
+ ctx.fillText("ANCIENT APERTURE",450,290);
 }
 
-// ==========================================
-// VENT
-// ==========================================
+function drawCrystals() {
+ crystals.forEach(b=>{
+  if(b.got)return;
 
-function drawVent() {
-    if (!vent.active) return;
+  let color=b.type==="red"
+   ? "#ff4e48"
+   : "#45aaff";
 
-    ctx.save();
+  ctx.save();
 
-    ctx.shadowBlur = 20;
-    ctx.shadowColor = "#ff4c25";
-    ctx.fillStyle = "#e94b26";
+  ctx.translate(
+   b.x,
+   b.y+Math.sin(frame*.06+b.x)*5
+  );
 
-    ctx.beginPath();
-    ctx.ellipse(vent.x, FLOOR - 8, 25, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
+  ctx.rotate(frame*.025);
 
-    ctx.fillStyle = "#ffad39";
-    ctx.beginPath();
-    ctx.moveTo(vent.x - 12, FLOOR - 13);
-    ctx.lineTo(vent.x, FLOOR - 75);
-    ctx.lineTo(vent.x + 12, FLOOR - 13);
-    ctx.fill();
+  ctx.shadowColor=color;
+  ctx.shadowBlur=20;
 
-    ctx.restore();
+  ctx.fillStyle=color;
 
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "11px Arial";
-    ctx.fillText("MOVING VENT", vent.x, FLOOR - 85);
+  ctx.beginPath();
+  ctx.moveTo(0,-16);
+  ctx.lineTo(13,0);
+  ctx.lineTo(0,16);
+  ctx.lineTo(-13,0);
+  ctx.fill();
+
+  ctx.fillStyle="white";
+  ctx.font="bold 12px Arial";
+
+  ctx.fillText(
+   b.type==="red"?"−":"+",
+   0,4
+  );
+
+  ctx.restore();
+ });
 }
 
-// ==========================================
-// PARTICLES
-// ==========================================
+function drawPlayer() {
+ if(player.inv>0&&Math.floor(frame/5)%2===0)return;
 
-function drawParticles() {
-    particles.forEach(p => {
-        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
+ ctx.save();
+ ctx.translate(player.x,player.y);
 
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
-    });
+ ctx.shadowColor="#ffb25c";
+ ctx.shadowBlur=12;
 
-    ctx.globalAlpha = 1;
+ ctx.fillStyle="#e9d4b1";
+ ctx.fillRect(4,0,20,17);
+
+ ctx.fillStyle="#343249";
+ ctx.fillRect(3,0,22,7);
+
+ ctx.fillStyle="#7fe6ff";
+ ctx.fillRect(15,8,8,4);
+
+ ctx.fillStyle="#f07835";
+ ctx.fillRect(1,16,26,15);
+
+ ctx.fillStyle="#30293b";
+ ctx.fillRect(3,30,9,6);
+ ctx.fillRect(17,30,9,6);
+
+ ctx.restore();
 }
 
-// ==========================================
-// ON-SCREEN HINTS
-// ==========================================
+function drawEnemy(e) {
+ ctx.save();
+ ctx.translate(e.x,e.y);
 
-function drawHints() {
-    ctx.textAlign = "center";
-    ctx.font = "12px Rajdhani, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,0.85)";
+ ctx.shadowColor="#ff3c18";
+ ctx.shadowBlur=18;
 
-    if (!bridgeOpen) {
-        ctx.fillText(
-            player.carrying
-                ? "CARRYING " + player.carrying.polarity + " - FIND ITS MATCHING PAD"
-                : "WALK TO A CRYSTAL AND PRESS E TO COLLECT",
-            480,
-            510
-        );
-    } else if (!captured) {
-        ctx.fillText(
-            "CROSS THE ENERGY BRIDGE - STAND NEAR THE APERTURE AND PRESS SPACE",
-            480,
-            510
-        );
-    } else {
-        ctx.fillText(
-            "APERTURE READY - REACH THE EXIT ON THE RIGHT!",
-            480,
-            510
-        );
-    }
+ ctx.fillStyle="#75202a";
+
+ ctx.beginPath();
+ ctx.ellipse(0,0,22,17,0,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#ff6b31";
+ ctx.fillRect(-12,-6,7,5);
+ ctx.fillRect(6,-6,7,5);
+
+ ctx.fillStyle="#fff1b0";
+ ctx.fillRect(-10,-5,3,3);
+ ctx.fillRect(8,-5,3,3);
+
+ ctx.restore();
 }
 
-// ==========================================
-// RENDER
-// ==========================================
+function drawTraps() {
+ traps.forEach(t=>{
+  let y=t.currentY;
 
-function draw() {
-    ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle="#45343c";
+  ctx.fillRect(t.x-25,y-12,50,25);
 
-    drawBackground();
-    drawWorld();
-    drawPads();
-    drawBlocks();
-    drawVent();
-    drawAperture();
-    drawPlayer();
-    drawParticles();
-    drawHints();
+  ctx.shadowColor="#ff471b";
+  ctx.shadowBlur=18;
+
+  ctx.fillStyle="#ff501b";
+
+  ctx.beginPath();
+  ctx.arc(t.x,y-15,13,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.shadowBlur=0;
+ });
 }
 
-// ==========================================
-// HUD
-// ==========================================
+function drawBoss() {
+ if(!boss)return;
 
-function updateHUD() {
-    $("level").textContent = String(level).padStart(2, "0");
-    $("score").textContent = String(score).padStart(4, "0");
-    $("time").textContent = Math.ceil(time);
-    $("lives").textContent = "♥ ".repeat(Math.max(0, lives));
+ ctx.save();
+ ctx.translate(boss.x,boss.y);
 
-    $("bridge").textContent = bridgeOpen ? "OPEN" : "LOCKED";
-    $("bridge").classList.toggle("open", bridgeOpen);
+ ctx.shadowColor="#ff3717";
+ ctx.shadowBlur=28;
+
+ ctx.fillStyle="#702019";
+
+ ctx.beginPath();
+ ctx.moveTo(-50,45);
+ ctx.lineTo(-45,-30);
+ ctx.lineTo(-18,-55);
+ ctx.lineTo(0,-35);
+ ctx.lineTo(22,-58);
+ ctx.lineTo(50,-25);
+ ctx.lineTo(52,45);
+ ctx.closePath();
+ ctx.fill();
+
+ ctx.fillStyle="#ff5824";
+ ctx.fillRect(-30,-15,16,10);
+ ctx.fillRect(14,-15,16,10);
+
+ ctx.fillStyle="#fff3b3";
+ ctx.fillRect(-25,-13,5,5);
+ ctx.fillRect(19,-13,5,5);
+
+ ctx.restore();
+
+ ctx.fillStyle="#28151d";
+ ctx.fillRect(330,40,240,13);
+
+ ctx.fillStyle="#ff3b1c";
+ ctx.fillRect(
+  330,40,
+  240*boss.hp/boss.max,
+  13
+ );
+
+ ctx.strokeStyle="#ffc077";
+ ctx.strokeRect(330,40,240,13);
+
+ ctx.fillStyle="white";
+ ctx.font="bold 12px Arial";
+ ctx.textAlign="center";
+
+ ctx.fillText("MAGMA GUARDIAN",450,32);
 }
 
-function updateObjectives() {
-    const redPlaced = pads.some(
-        pad => pad.required === "RED" && pad.filled
-    );
+function drawGate() {
+ ctx.strokeStyle=gate?"#60ffc1":"#ae5036";
+ ctx.lineWidth=8;
 
-    const bluePlaced = pads.some(
-        pad => pad.required === "BLUE" && pad.filled
-    );
+ ctx.shadowColor=gate?"#60ffc1":"#ff602e";
+ ctx.shadowBlur=20;
 
-    setObjective("objective1", redPlaced, "RED crystal placed");
-    setObjective("objective2", bluePlaced, "BLUE crystal placed");
-    setObjective("objective3", bridgeOpen, "Energy bridge activated");
-    setObjective("objective4", captured, "Aperture captured - reach exit");
+ ctx.strokeRect(840,320,45,130);
+
+ ctx.shadowBlur=0;
+
+ ctx.fillStyle="white";
+ ctx.font="12px Arial";
+ ctx.textAlign="center";
+
+ ctx.fillText(
+  gate?"EXIT OPEN":"LOCKED",
+  862,307
+ );
 }
 
-function setObjective(id, completed, label) {
-    const element = $(id);
+function render() {
+ background();
 
-    element.textContent = (completed ? "✓ " : "○ ") + label;
-    element.classList.toggle("done", completed);
+ drawPlatform(0,450,300);
+ drawPlatform(600,450,300);
+ drawPlatform(320,350,260);
+
+ if(bridge) {
+  let g=ctx.createLinearGradient(300,0,600,0);
+
+  g.addColorStop(0,"#ff4d48");
+  g.addColorStop(.5,"#fff3ad");
+  g.addColorStop(1,"#3eaaff");
+
+  ctx.shadowColor="#ffb84e";
+  ctx.shadowBlur=20;
+
+  ctx.fillStyle=g;
+  ctx.fillRect(300,450,300,13);
+
+  ctx.shadowBlur=0;
+ }
+
+ drawAperture();
+ drawCrystals();
+ drawTraps();
+
+ enemies.forEach(drawEnemy);
+
+ drawBoss();
+ drawGate();
+ drawPlayer();
+
+ particles.forEach(p=>{
+  ctx.globalAlpha=Math.max(0,p.life/30);
+
+  ctx.fillStyle=p.color;
+
+  ctx.beginPath();
+  ctx.arc(p.x,p.y,3,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.globalAlpha=1;
+ });
+
+ if(level===2) {
+  ctx.shadowColor="#ff4c18";
+  ctx.shadowBlur=20;
+
+  ctx.fillStyle="#ff481d";
+
+  ctx.beginPath();
+  ctx.moveTo(lavaWave-20,450);
+  ctx.lineTo(lavaWave,425);
+  ctx.lineTo(lavaWave+25,450);
+  ctx.fill();
+
+  ctx.shadowBlur=0;
+ }
+
+ ctx.fillStyle="white";
+ ctx.font="bold 13px Arial";
+ ctx.textAlign="left";
+
+ ctx.fillText(
+  "CRYSTALS "+crystals.filter(b=>b.got).length+"/"+crystals.length,
+  20,25
+ );
+
+ ctx.fillText(
+  bridge?"BRIDGE STABLE":"BRIDGE INACTIVE",
+  20,47
+ );
 }
 
-function showMessage(message) {
-    $("missionText").textContent = message;
-    messageTimer = 3;
+function finish(win) {
+ running=false;
+
+ $("endTitle").textContent=win
+  ?"🏆 YOU WIN!"
+  :"🔥 GAME OVER";
+
+ $("endMessage").textContent=win
+  ?"The ancient Magma Core is stabilized!"
+  :"The volcanic kingdom has defeated you.";
+
+ $("finalScore").textContent=score;
+
+ $("endScreen").classList.remove("hidden");
 }
 
-// ==========================================
-// UPDATE
-// ==========================================
+// Keyboard controls
+document.addEventListener("keydown",e=>{
+ if(["ArrowLeft","ArrowRight","ArrowUp"," "].includes(e.key)) {
+  e.preventDefault();
+ }
 
-function update(dt) {
-    animationTime += dt;
+ if(e.repeat)return;
 
-    updatePlayer(dt);
+ if(
+  e.key===" "||
+  e.key==="w"||
+  e.key==="W"||
+  e.key==="ArrowUp"
+ )jump();
 
-    if (!running) return;
+ if(e.key==="q"||e.key==="Q")turn(-1);
+ if(e.key==="e"||e.key==="E")turn(1);
+ if(e.key==="f"||e.key==="F")doFocus();
+ if(e.key==="Shift")doDash();
 
-    updateVent(dt);
-    updateFocus(dt);
-    updateParticles(dt);
+ if(
+  e.key==="ArrowLeft"||
+  e.key==="a"||
+  e.key==="A"
+ )keys.left=true;
 
-    time -= dt;
+ if(
+  e.key==="ArrowRight"||
+  e.key==="d"||
+  e.key==="D"
+ )keys.right=true;
+});
 
-    if (messageTimer > 0) {
-        messageTimer -= dt;
+document.addEventListener("keyup",e=>{
+ if(
+  e.key==="ArrowLeft"||
+  e.key==="a"||
+  e.key==="A"
+ )keys.left=false;
 
-        if (messageTimer <= 0) {
-            $("missionText").textContent = LEVELS[level - 1].mission;
-        }
-    }
+ if(
+  e.key==="ArrowRight"||
+  e.key==="d"||
+  e.key==="D"
+ )keys.right=false;
+});
 
-    if (time <= 0) {
-        time = 0;
-        endGame(false);
-        return;
-    }
+// Button controls
+$("startBtn").onclick=startGame;
+$("againBtn").onclick=startGame;
+$("restartBtn").onclick=restart;
+$("leftBtn").onclick=moveLeft;
+$("rightBtn").onclick=moveRight;
+$("jumpBtn").onclick=jump;
+$("dashBtn").onclick=doDash;
+$("rotateLeft").onclick=()=>turn(-1);
+$("rotateRight").onclick=()=>turn(1);
+$("focusBtn").onclick=doFocus;
 
-    if (captured && player.x > 880 && !gameWon) {
-        endGame(true);
-        return;
-    }
+// Continuous mobile movement
+function holdButton(id,key) {
+ const btn=$(id);
 
-    updateHUD();
+ btn.addEventListener("pointerdown",e=>{
+  e.preventDefault();
+  keys[key]=true;
+ });
+
+ ["pointerup","pointercancel","pointerleave"].forEach(event=>{
+  btn.addEventListener(event,()=>{
+   keys[key]=false;
+  });
+ });
 }
 
-// ==========================================
-// MAIN LOOP
-// ==========================================
+holdButton("leftBtn","left");
+holdButton("rightBtn","right");
 
-function gameLoop(timestamp) {
-    if (!running || paused) {
-        animationFrame = null;
-        return;
-    }
+// Main game loop
+function loop(timestamp) {
+ let dt=Math.min((timestamp-lastTime)/1000,.04);
+ lastTime=timestamp;
 
-    const dt = Math.min((timestamp - lastTime) / 1000, 0.035);
-    lastTime = timestamp;
+ if(running) {
+  accumulator+=dt;
 
-    update(dt);
-    draw();
+  while(accumulator>=1/60) {
+   update();
+   accumulator-=1/60;
+  }
+ }
 
-    if (running && !paused) {
-        animationFrame = requestAnimationFrame(gameLoop);
-    } else {
-        animationFrame = null;
-    }
+ render();
+
+ requestAnimationFrame(loop);
 }
 
-// ==========================================
-// INITIALIZE
-// ==========================================
-
-setupLevel();
-draw();
-
-$("missionStatus").textContent = "READY TO START";
+requestAnimationFrame(loop);

@@ -2,163 +2,449 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#090b16">
-    <title>MAGMA APERTURE | Volcanic Puzzle</title>
-    <link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MAGMA APERTURE 3D</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#070817;color:white;
+ font-family:Arial,sans-serif;min-height:100vh;
+ display:flex;align-items:center;justify-content:center;
+ overflow:hidden
+}
+#gameBox{width:min(100vw,1000px);position:relative}
+canvas{
+ width:100%;display:block;border:2px solid #65718e;
+ border-radius:17px;background:#101020;
+ box-shadow:0 0 45px #ff713d55,0 0 100px #4324a322
+}
+#hud{
+ position:absolute;top:12px;left:12px;right:12px;
+ display:flex;justify-content:space-between;gap:7px;
+ pointer-events:none
+}
+.panel{
+ background:#080d1ded;border:1px solid #ffffff40;
+ border-radius:11px;padding:10px 13px;
+ font-size:12px;font-weight:bold;
+ box-shadow:0 4px 15px #0008
+}
+#message{
+ position:absolute;top:68px;left:50%;
+ transform:translateX(-50%);
+ background:#080d1ded;border:1px solid #ffba65;
+ color:#ffe6b4;padding:11px 17px;border-radius:12px;
+ font-size:13px;font-weight:bold;text-align:center;
+ max-width:90%;width:max-content;pointer-events:none;
+ box-shadow:0 0 20px #ff9d3344
+}
+#controls{
+ display:flex;justify-content:space-between;
+ padding:11px 4px;gap:7px
+}
+.group{display:flex;gap:7px}
+button{
+ border:1px solid #8294b7;border-radius:13px;
+ padding:13px 17px;color:white;font-weight:bold;
+ background:linear-gradient(145deg,#394b70,#10172b);
+ cursor:pointer;touch-action:none;user-select:none;
+ box-shadow:0 5px 0 #080b17
+}
+button:active{background:#e76b38;transform:translateY(3px);box-shadow:none}
+#help{text-align:center;color:#aebdd8;font-size:12px;padding-bottom:8px}
+@media(max-width:600px){
+ button{padding:12px 10px;font-size:11px}
+ .panel{font-size:10px;padding:7px}
+}
+</style>
 </head>
 <body>
+<div id="gameBox">
+<canvas id="game" width="960" height="600"></canvas>
+<div id="hud">
+ <div class="panel" id="levelText">LEVEL 1</div>
+ <div class="panel" id="blockText">ENERGY: 0/2</div>
+ <div class="panel" id="statusText">BRIDGE: LOCKED</div>
+</div>
+<div id="message">Collect the magical energy cubes!</div>
+<div id="controls">
+ <div class="group">
+  <button id="left">◀ LEFT</button>
+  <button id="right">RIGHT ▶</button>
+ </div>
+ <div class="group">
+  <button id="jump">JUMP ↑</button>
+  <button id="action">E / F</button>
+ </div>
+</div>
+<div id="help">A/D or Arrow Keys: Move · SPACE: Jump · E/F: Collect / Insert</div>
+</div>
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const W=960,H=600;
 
-    <main class="game-wrapper">
+const themes=[
+ {name:"MAGMA CAVE",sky:"#160a20",floor:"#38151e",glow:"#ff592d",accent:"#ffbd55",platform:"#65323b",block:"#ff8a32",portal:"#ffae28"},
+ {name:"CRYSTAL TEMPLE",sky:"#061b39",floor:"#102d4b",glow:"#21dfff",accent:"#a8faff",platform:"#285b7b",block:"#42eaff",portal:"#55eaff"},
+ {name:"VOLCANO FORTRESS",sky:"#250818",floor:"#421124",glow:"#ff2864",accent:"#ffb4ce",platform:"#74304b",block:"#ff4380",portal:"#ff3974"}
+];
 
-        <header class="header">
-            <div class="logo">
-                <span class="logo-icon">🔥</span>
-                <div>
-                    <h1>MAGMA APERTURE</h1>
-                    <p>VOLCANIC PUZZLE SIMULATION</p>
-                </div>
-            </div>
-            <div class="status">
-                <span class="status-dot"></span>
-                SYSTEM ONLINE
-            </div>
-        </header>
+const levels=[
+ {
+  platforms:[[0,510,960,90],[0,420,205,22],[250,365,180,22],[470,420,180,22],[690,350,270,22]],
+  blocks:[[115,380],[320,325]],sockets:[[730,310],[850,310]],
+  bridge:[205,465,485,22],player:[60,455],exit:[900,292]
+ },
+ {
+  platforms:[[0,510,960,90],[0,425,170,22],[210,355,150,22],[405,405,140,22],[590,320,155,22],[790,420,170,22]],
+  blocks:[[90,385],[270,315],[645,280]],sockets:[[825,375],[880,375],[930,375]],
+  bridge:[170,465,620,22],player:[45,460],exit:[920,365]
+ },
+ {
+  platforms:[[0,510,960,90],[0,420,150,22],[190,350,145,22],[375,405,145,22],[560,330,145,22],[745,390,215,22],[360,255,160,20]],
+  blocks:[[75,380],[250,310],[420,215],[620,290]],sockets:[[790,350],[850,350],[910,350],[950,350]],
+  bridge:[150,465,600,22],player:[40,455],exit:[925,335]
+ }
+];
 
-        <section class="dashboard">
-            <div class="stat">
-                <small>LEVEL</small>
-                <strong id="level">01</strong>
-            </div>
-            <div class="stat">
-                <small>SCORE</small>
-                <strong id="score">0000</strong>
-            </div>
-            <div class="stat">
-                <small>TIME</small>
-                <strong id="time">120</strong>
-            </div>
-            <div class="stat">
-                <small>LIVES</small>
-                <strong id="lives">♥ ♥ ♥</strong>
-            </div>
-            <div class="stat">
-                <small>BRIDGE</small>
-                <strong id="bridge">LOCKED</strong>
-            </div>
-        </section>
+let level=0,player,blocks=[],sockets=[],platforms=[];
+let bridge,exit,carried=0,inserted=0,won=false;
+let frame=0,particles=[],keys={};
+let touch={left:false,right:false};
 
-        <section class="game-panel">
+function say(t){document.getElementById("message").textContent=t}
+function updateHUD(){
+ document.getElementById("levelText").textContent="LEVEL "+(level+1)+" · "+themes[level].name;
+ document.getElementById("blockText").textContent="ENERGY: "+inserted+"/"+sockets.length+" | CARRYING: "+carried;
+ document.getElementById("statusText").textContent=inserted===sockets.length?"BRIDGE: OPEN":"BRIDGE: LOCKED";
+}
+function buildLevel(n){
+ level=n;
+ const d=levels[n];
+ platforms=d.platforms.map(p=>({x:p[0],y:p[1],w:p[2],h:p[3]}));
+ blocks=d.blocks.map((p,i)=>({x:p[0],y:p[1],taken:false,phase:i*2}));
+ sockets=d.sockets.map(p=>({x:p[0],y:p[1],filled:false}));
+ bridge={x:d.bridge[0],y:d.bridge[1],w:d.bridge[2],h:d.bridge[3]};
+ player={x:d.player[0],y:d.player[1],w:28,h:48,vx:0,vy:0,onGround:false,facing:1};
+ exit={x:d.exit[0],y:d.exit[1]};
+ carried=0;inserted=0;won=false;particles=[];
+ updateHUD();
+ say(["🌋 WELCOME TO MAGMA CAVE!","💎 ENTER THE CRYSTAL TEMPLE!","🔥 FINAL CHALLENGE: VOLCANO FORTRESS!"][n]);
+}
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function polygon(points,color){
+ ctx.fillStyle=color;ctx.beginPath();
+ points.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));
+ ctx.closePath();ctx.fill();
+}
+function background(){
+ const t=themes[level];
+ let g=ctx.createLinearGradient(0,0,0,H);
+ g.addColorStop(0,t.sky);g.addColorStop(.7,t.floor);g.addColorStop(1,"#080912");
+ rect(0,0,W,H,g);
 
-            <div class="canvas-header">
-                <span>MISSION CONTROL</span>
-                <span id="missionStatus">WAITING FOR PLAYER</span>
-            </div>
+ // distant mountains
+ for(let i=0;i<10;i++){
+  let x=i*115-35;
+  polygon([[x,490],[x+45,260+(i%3)*38],[x+115,490]],i%2?"#ffffff0b":"#00000030");
+  ctx.strokeStyle=t.glow+"30";ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(x+45,260+(i%3)*38);ctx.lineTo(x+75,440);ctx.stroke();
+ }
 
-            <div class="canvas-container">
-                <canvas id="gameCanvas" width="960" height="540">
-                    Your browser does not support HTML5 Canvas.
-                </canvas>
+ // glowing celestial energy
+ ctx.save();
+ ctx.shadowBlur=70;ctx.shadowColor=t.glow;
+ ctx.fillStyle=t.glow+"25";
+ ctx.beginPath();ctx.arc(790,115,65,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle=t.accent+"55";ctx.lineWidth=3;
+ ctx.beginPath();ctx.arc(790,115,80+Math.sin(frame*.025)*5,0,Math.PI*2);ctx.stroke();
+ ctx.restore();
 
-                <div class="screen-overlay" id="menuOverlay">
-                    <div class="menu-card">
-                        <div class="menu-symbol">🌋</div>
-                        <p class="eyebrow">AN ANCIENT VOLCANIC MYSTERY</p>
-                        <h2>MAGMA<br><span>APERTURE</span></h2>
-                        <p class="menu-description">
-                            Master the ancient iris. Connect energy blocks.
-                            Escape the volcanic chamber.
-                        </p>
-                        <button id="playBtn" class="primary-btn">
-                            ▶ START ADVENTURE
-                        </button>
-                        <p class="menu-hint">A NEW ADVENTURE BEGINS</p>
-                    </div>
-                </div>
+ // glowing ground
+ let ground=ctx.createLinearGradient(0,500,0,600);
+ ground.addColorStop(0,t.glow+"66");ground.addColorStop(1,"#080813");
+ rect(0,500,W,100,ground);
 
-                <div class="screen-overlay hidden" id="pauseOverlay">
-                    <div class="menu-card small-card">
-                        <div class="menu-symbol">⏸</div>
-                        <h2>GAME PAUSED</h2>
-                        <p>Take a breath. The volcano is waiting.</p>
-                        <button id="resumeBtn" class="primary-btn">
-                            RESUME GAME
-                        </button>
-                    </div>
-                </div>
+ // animated lava / energy cracks
+ ctx.save();ctx.strokeStyle=t.accent+"99";ctx.lineWidth=2;
+ for(let i=0;i<20;i++){
+  let x=(i*63+frame*.35)%W;
+  ctx.beginPath();ctx.moveTo(x,510);
+  ctx.lineTo(x+13,530);ctx.lineTo(x-5,550);ctx.lineTo(x+15,575);ctx.stroke();
+ }
+ ctx.restore();
 
-                <div class="screen-overlay hidden" id="resultOverlay">
-                    <div class="menu-card small-card">
-                        <div class="menu-symbol" id="resultIcon">🏆</div>
-                        <h2 id="resultTitle">LEVEL COMPLETE</h2>
-                        <p id="resultDescription">Mission accomplished!</p>
-                        <button id="resultBtn" class="primary-btn">
-                            CONTINUE
-                        </button>
-                    </div>
-                </div>
-            </div>
+ // ambient sparks
+ for(let i=0;i<70;i++){
+  let x=(i*97+frame*(.18+(i%3)*.08))%W;
+  let y=(i*67-frame*(.3+(i%4)*.1)+800)%490;
+  ctx.globalAlpha=.2+Math.sin(frame*.05+i)*.2;
+  ctx.fillStyle=t.accent;
+  ctx.beginPath();ctx.arc(x,y,1.5+(i%3),0,Math.PI*2);ctx.fill();
+ }
+ ctx.globalAlpha=1;
 
-            <div class="mission-bar">
-                <span>MISSION:</span>
-                <p id="missionText">
-                    Collect the RED and BLUE blocks to activate the bridge.
-                </p>
-            </div>
+ // decorative crystals in crystal temple
+ if(level===1){
+  for(let i=0;i<7;i++){
+   let x=50+i*145;
+   polygon([[x,490],[x+13,430],[x+26,490]],"#39dfff55");
+   polygon([[x+13,430],[x+20,470],[x+13,490]],"#d5ffff88");
+  }
+ }
+ // fortress towers
+ if(level===2){
+  for(let i=0;i<5;i++){
+   let x=i*230+40;
+   rect(x,240,25,250,"#0c091a88");
+   polygon([[x-15,240],[x+12,195],[x+40,240]],"#ff3c6755");
+   rect(x+5,270,5,35,"#ff456688");
+  }
+ }
+}
+function platform(p){
+ const t=themes[level];
+ ctx.save();
+ ctx.fillStyle="#0009";ctx.fillRect(p.x+7,p.y+10,p.w,p.h);
+ let side=ctx.createLinearGradient(0,p.y,0,p.y+p.h);
+ side.addColorStop(0,t.platform);side.addColorStop(1,"#151321");
+ rect(p.x,p.y,p.w,p.h,side);
+ let top=ctx.createLinearGradient(0,p.y,0,p.y+12);
+ top.addColorStop(0,t.accent);top.addColorStop(1,t.platform);
+ rect(p.x,p.y,p.w,9,top);
+ ctx.shadowBlur=14;ctx.shadowColor=t.glow;
+ ctx.strokeStyle=t.glow+"99";ctx.lineWidth=1.5;
+ ctx.strokeRect(p.x,p.y,p.w,p.h);
+ ctx.shadowBlur=0;
+ for(let x=p.x+20;x<p.x+p.w-10;x+=45){
+  ctx.strokeStyle="#ffffff25";
+  ctx.beginPath();ctx.moveTo(x,p.y+15);ctx.lineTo(x+9,p.y+22);ctx.lineTo(x+3,p.y+29);ctx.stroke();
+ }
+ ctx.restore();
+}
+function cube(x,y,s,color,phase=0){
+ ctx.save();y+=Math.sin(frame*.06+phase)*6;
+ // floating shadow
+ ctx.fillStyle="#0009";
+ ctx.beginPath();ctx.ellipse(x,y+s+13,s*1.2,5,0,0,Math.PI*2);ctx.fill();
 
-            <div class="progress-area">
-                <div class="progress-heading">
-                    <span>APERTURE FOCUS</span>
-                    <span id="focusLabel">CALIBRATING</span>
-                </div>
-                <div class="focus-track">
-                    <div class="focus-safe"></div>
-                    <div class="focus-indicator" id="focusIndicator"></div>
-                </div>
-            </div>
+ // glow aura
+ ctx.shadowBlur=35;ctx.shadowColor=color;
+ // left face
+ let a=ctx.createLinearGradient(x-s,y-s,x,y+s);
+ a.addColorStop(0,"#ffffff");a.addColorStop(.5,color);a.addColorStop(1,"#492b91");
+ polygon([[x,y-s],[x-s,y-s+12],[x-s,y+s],[x,y+s-10]],a);
+ // right face
+ let b=ctx.createLinearGradient(x,y-s,x+s,y+s);
+ b.addColorStop(0,color);b.addColorStop(1,"#25104d");
+ polygon([[x,y-s],[x+s,y-s+12],[x+s,y+s],[x,y+s-10]],b);
+ // top face
+ polygon([[x,y-s],[x+s,y-s+12],[x,y+1],[x-s,y-s+12]],"#e9ffff");
+ // crystal sparkle
+ ctx.shadowBlur=12;ctx.fillStyle="#fff";
+ ctx.font="bold 17px Arial";ctx.textAlign="center";
+ ctx.fillText("✦",x,y+8);
+ ctx.restore();
+}
+function socket(s){
+ const t=themes[level];
+ ctx.save();
+ ctx.shadowBlur=22;ctx.shadowColor=t.glow;
+ ctx.fillStyle="#080d20cc";
+ ctx.fillRect(s.x-23,s.y-19,46,39);
+ ctx.strokeStyle=s.filled?t.accent:t.glow;ctx.lineWidth=4;
+ ctx.strokeRect(s.x-19,s.y-16,38,33);
+ if(s.filled)cube(s.x,s.y,10,t.block);
+ else{
+  ctx.fillStyle=t.accent;ctx.font="bold 20px Arial";
+  ctx.textAlign="center";ctx.fillText("✧",s.x,s.y+7);
+ }
+ ctx.restore();
+}
+function drawBridge(){
+ if(inserted!==sockets.length)return;
+ const t=themes[level];
+ ctx.save();ctx.shadowBlur=30;ctx.shadowColor=t.glow;
+ let g=ctx.createLinearGradient(bridge.x,bridge.y,bridge.x,bridge.y+25);
+ g.addColorStop(0,"#ffffff");g.addColorStop(.2,t.accent);g.addColorStop(1,t.glow);
+ rect(bridge.x,bridge.y,bridge.w,bridge.h,g);
+ for(let x=bridge.x+8;x<bridge.x+bridge.w;x+=35){
+  rect(x,bridge.y+3,18,4,"#ffffffaa");
+  rect(x+4,bridge.y+10,3,7,"#ffffff66");
+ }
+ ctx.restore();
+}
+function drawExit(){
+ const t=themes[level];
+ ctx.save();ctx.translate(exit.x,exit.y);
+ // portal halo
+ ctx.shadowBlur=50;ctx.shadowColor=t.portal;
+ ctx.fillStyle=t.portal+"25";
+ ctx.beginPath();ctx.ellipse(0,0,45,60,0,0,Math.PI*2);ctx.fill();
 
-        </section>
+ // outer ring
+ ctx.strokeStyle=t.portal;ctx.lineWidth=8;
+ ctx.beginPath();ctx.ellipse(0,0,28,47,0,0,Math.PI*2);ctx.stroke();
+ // inner rings
+ ctx.shadowBlur=18;ctx.strokeStyle=t.accent;ctx.lineWidth=3;
+ ctx.beginPath();ctx.ellipse(0,0,19,37,frame*.01,0,Math.PI*2);ctx.stroke();
+ ctx.strokeStyle="#ffffffaa";ctx.lineWidth=2;
+ ctx.beginPath();ctx.ellipse(0,0,11,28,-frame*.02,0,Math.PI*2);ctx.stroke();
 
-        <section class="bottom-panel">
+ // energy orbit
+ for(let i=0;i<10;i++){
+  let a=frame*.035+i*Math.PI/5;
+  ctx.fillStyle=t.accent;
+  ctx.beginPath();ctx.arc(Math.cos(a)*24,Math.sin(a)*41,3,0,Math.PI*2);ctx.fill();
+ }
+ ctx.restore();
+}
+function drawPlayer(){
+ const p=player,t=themes[level];
+ ctx.save();ctx.translate(p.x+p.w/2,p.y+p.h/2);ctx.scale(p.facing,1);
+ // ground shadow
+ ctx.fillStyle="#0008";ctx.beginPath();ctx.ellipse(0,26,19,5,0,0,Math.PI*2);ctx.fill();
 
-            <div class="control-card">
-                <h3>⌨ CONTROLS</h3>
-                <div class="control-grid">
-                    <p><kbd>A</kbd> <kbd>D</kbd> Move</p>
-                    <p><kbd>W</kbd> Jump</p>
-                    <p><kbd>E</kbd> Interact</p>
-                    <p><kbd>SPACE</kbd> Capture</p>
-                    <p><kbd>P</kbd> Pause</p>
-                    <p><kbd>R</kbd> Restart</p>
-                </div>
-            </div>
+ // legs
+ ctx.fillStyle="#dce7ff";
+ ctx.fillRect(-10,15,8,12);ctx.fillRect(3,15,8,12);
+ // body
+ ctx.shadowBlur=18;ctx.shadowColor=t.glow;
+ let body=ctx.createLinearGradient(-12,-20,12,20);
+ body.addColorStop(0,"#fff3c7");body.addColorStop(.4,level===1?"#31dfff":"#ff9a4b");
+ body.addColorStop(1,level===2?"#ff2864":"#9b4bff");
+ ctx.fillStyle=body;
+ ctx.beginPath();ctx.roundRect(-12,-18,24,38,8);ctx.fill();
 
-            <div class="objective-card">
-                <h3>✦ OBJECTIVES</h3>
-                <p id="objective1">○ Collect RED energy block</p>
-                <p id="objective2">○ Collect BLUE energy block</p>
-                <p id="objective3">○ Activate the bridge</p>
-                <p id="objective4">○ Capture and reach the exit</p>
-            </div>
+ // backpack
+ ctx.fillStyle="#24304a";ctx.fillRect(-16,-11,6,19);
+ // helmet
+ ctx.fillStyle="#19253e";
+ ctx.beginPath();ctx.arc(0,-20,14,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=t.accent;ctx.fillRect(-9,-23,18,6);
+ ctx.fillStyle="#fff";ctx.fillRect(4,-22,3,3);
 
-        </section>
+ // carried energy
+ if(carried)cube(0,-44,8,t.block);
+ ctx.restore();
+}
+function spawn(x,y,color){
+ for(let i=0;i<22;i++){
+  particles.push({x,y,vx:(Math.random()-.5)*7,vy:(Math.random()-.8)*7,life:40,color});
+ }
+}
+function updateParticles(){
+ particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.07;p.life--});
+ particles=particles.filter(p=>p.life>0);
+}
+function drawParticles(){
+ particles.forEach(p=>{
+  ctx.globalAlpha=Math.max(0,p.life/40);
+  ctx.shadowBlur=8;ctx.shadowColor=p.color;
+  ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,4,4);
+ });
+ ctx.globalAlpha=1;ctx.shadowBlur=0;
+}
+function near(a,b,d){return Math.hypot(a.x-b.x,a.y-b.y)<d}
+function action(){
+ if(won)return;
+ if(carried===0){
+  let b=blocks.filter(b=>!b.taken).sort((a,b)=>
+   Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y))[0];
+  if(b&&near({x:player.x+14,y:player.y+22},b,65)){
+   b.taken=true;carried=1;spawn(b.x,b.y,themes[level].block);
+   say("✨ ENERGY CUBE COLLECTED! FIND THE SOCKET.");
+  }else say("MOVE CLOSER TO AN ENERGY CUBE!");
+ }else{
+  let s=sockets.filter(s=>!s.filled).sort((a,b)=>Math.abs(a.x-player.x)-Math.abs(b.x-player.x))[0];
+  if(s&&Math.abs(s.x-player.x-14)<75&&Math.abs(s.y-player.y-24)<100){
+   s.filled=true;carried=0;inserted++;
+   spawn(s.x,s.y,themes[level].accent);
+   say(inserted===sockets.length?"🌉 POWER RESTORED! BRIDGE OPEN!":"BLOCK INSTALLED! "+(sockets.length-inserted)+" MORE TO GO!");
+  }else say("GO NEAR A GLOWING SOCKET TO INSERT!");
+ }
+ updateHUD();
+}
+function jump(){
+ if(player.onGround){player.vy=-12.5;player.onGround=false}
+}
+function update(){
+ if(won)return;
+ const p=player;
+ if(touch.left||keys.ArrowLeft||keys.a){p.vx=-4.1;p.facing=-1}
+ else if(touch.right||keys.ArrowRight||keys.d){p.vx=4.1;p.facing=1}
+ else p.vx*=.72;
+ p.x+=p.vx;p.x=Math.max(0,Math.min(W-p.w,p.x));
 
-        <div class="mobile-controls">
-            <button id="leftBtn">◀</button>
-            <button id="jumpBtn">▲</button>
-            <button id="rightBtn">▶</button>
-            <button id="interactBtn">E</button>
-            <button id="captureBtn">◎</button>
-        </div>
+ let oldBottom=p.y+p.h;
+ p.vy+=.58;p.y+=p.vy;p.onGround=false;
 
-        <footer>
-            <span>MAGMA APERTURE © 2026</span>
-            <span>POWERED BY HTML5 CANVAS</span>
-        </footer>
+ for(const q of platforms){
+  if(p.x+p.w>q.x&&p.x<q.x+q.w&&oldBottom<=q.y+8&&p.y+p.h>=q.y&&p.vy>=0){
+   p.y=q.y-p.h;p.vy=0;p.onGround=true;
+  }
+ }
+ if(inserted===sockets.length){
+  let b=bridge;
+  if(p.x+p.w>b.x&&p.x<b.x+b.w&&oldBottom<=b.y+8&&p.y+p.h>=b.y&&p.vy>=0){
+   p.y=b.y-p.h;p.vy=0;p.onGround=true;
+  }
+ }
+ if(p.y>H+100){
+  p.x=levels[level].player[0];p.y=levels[level].player[1];p.vy=0;
+  say("TRY AGAIN! JUMP CAREFULLY.");
+ }
+ if(inserted===sockets.length&&Math.abs(p.x+p.w/2-exit.x)<30&&Math.abs(p.y+p.h/2-exit.y)<55){
+  won=true;
+  if(level<2){
+   say("🏆 LEVEL COMPLETE! NEXT WORLD UNLOCKED!");
+   setTimeout(()=>buildLevel(level+1),1800);
+  }else{
+   say("🎉 YOU SAVED THE MAGMA WORLD! GAME COMPLETE!");
+  }
+ }
+}
+function draw(){
+ frame++;
+ background();
+ platforms.forEach(platform);
+ drawBridge();
+ sockets.forEach(socket);
+ blocks.forEach(b=>{if(!b.taken)cube(b.x,b.y,14,themes[level].block,b.phase)});
+ drawExit();
+ drawPlayer();
+ drawParticles();
+ updateParticles();
 
-    </main>
+ ctx.font="bold 13px Arial";
+ ctx.fillStyle=themes[level].accent;
+ if(carried)ctx.fillText("F  INSERT",player.x-12,player.y-12);
+ else if(blocks.some(b=>!b.taken))ctx.fillText("E  COLLECT",player.x-12,player.y-12);
+}
+function loop(){update();draw();requestAnimationFrame(loop)}
+window.addEventListener("keydown",e=>{
+ keys[e.key]=true;
+ if([" ","ArrowUp","ArrowLeft","ArrowRight"].includes(e.key))e.preventDefault();
+ if(e.key===" "||e.key==="ArrowUp"||e.key==="w")jump();
+ if(e.key.toLowerCase()==="e"||e.key.toLowerCase()==="f")action();
+});
+window.addEventListener("keyup",e=>keys[e.key]=false);
+function hold(id,down,up){
+ let el=document.getElementById(id);
+ el.addEventListener("pointerdown",e=>{e.preventDefault();down()});
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>
+  el.addEventListener(ev,e=>{e.preventDefault();if(up)up()})
+ );
+}
+hold("left",()=>touch.left=true,()=>touch.left=false);
+hold("right",()=>touch.right=true,()=>touch.right=false);
+hold("jump",jump);
+hold("action",action);
 
-    <script src="script.js"></script>
+buildLevel(0);
+loop();
+</script>
 </body>
 </html>
